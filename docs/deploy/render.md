@@ -7,16 +7,16 @@ aica を Render に公開する手順です。Web サービス `aica`(ディス�
 
 | もの | 中身 |
 |---|---|
-| `Dockerfile` | Python 3.12 の image。Web プロセス(`line_runtime.server`)と、その子プロセスの dip の MCP サーバーが入る。2 つのサービスで同じものを使う。`AICA_VOICE_MODELS=1` で build すると、音声のモデルも入る |
-| `scripts/container_start.sh` | Web サービスの起動。`0.0.0.0:$PORT` で Web プロセスを動かす。`AICA_DIP_PORT` があれば、音声ワーカー向けの dip の MCP サーバーも動かす。`AICA_VOICE_WORKER=1` なら音声ワーカーも同じコンテナで動かす(手元の docker 向け。Render の `aica` は `0`) |
-| `scripts/voice_worker_start.sh` | 音声ワーカーのサービスの起動(`render.yaml` の `dockerCommand`)。Web サービスの private network の名前から、結果を返す先と dip の URL を作る |
+| `Dockerfile` | Python 3.12 の image。Web プロセス(`line_runtime.server`)と、その子プロセスの事業者の MCP サーバーが入る。2 つのサービスで同じものを使う。`AICA_VOICE_MODELS=1` で build すると、音声のモデルも入る |
+| `scripts/container_start.sh` | Web サービスの起動。`0.0.0.0:$PORT` で Web プロセスを動かす。`AICA_PROVIDER_PORT` があれば、音声ワーカー向けの事業者の MCP サーバーも動かす。`AICA_VOICE_WORKER=1` なら音声ワーカーも同じコンテナで動かす(手元の docker 向け。Render の `aica` は `0`) |
+| `scripts/voice_worker_start.sh` | 音声ワーカーのサービスの起動(`render.yaml` の `dockerCommand`)。Web サービスの private network の名前から、結果を返す先と事業者の URL を作る |
 | `scripts/check_image_certs.py` | image の CA 証明書の確かめ。certifi と ca-certificates の版(実 API は使わない。下の「CA 証明書の版を確かめる」) |
 | `render.yaml` | Render の Blueprint。Web サービス 1 つ、永続ディスク 1 つ、ヘルスチェック、音声ワーカー 1 つ、環境変数 |
-| `GET /healthz` | ヘルスチェック。起動を終えていれば 200。LLM も dip も呼ばず、Cookie も発行しない |
+| `GET /healthz` | ヘルスチェック。起動を終えていれば 200。LLM も事業者も呼ばず、Cookie も発行しない |
 | `scripts/deploy_smoke.py` | デプロイの smoke。ヘルスチェックと初回の挨拶の 1 往復を確かめる(実 API を 1 回使う) |
 | `.github/workflows/healthz.yml`、`scripts/healthz_watch.py` | 外形監視。GitHub Actions が 15 分ごとに公開 URL の `/healthz` を呼び、落ちていたら Issue で知らせる(下の「8. 外形監視を有効にして確かめる」) |
 
-- 状態と出力は、すべてコンテナの `/app/data` に書きます(会話、dip の状態、プロフィール、費用台帳、ターン数、音声の下書き)。
+- 状態と出力は、すべてコンテナの `/app/data` に書きます(会話、事業者の状態、プロフィール、費用台帳、ターン数、音声の下書き)。
   ここに永続ディスクをつなぎます。ほかの場所は、デプロイと再起動のたびに消えます
 - ディスクは 1 つのインスタンスにしかつながりません。インスタンスは 1 つ、Web プロセスのワーカーも 1 つです
   (ターン数の上限 `data/quota.json` を 1 つのプロセスで数えるため)
@@ -38,7 +38,7 @@ docker と、リポジトリ直下の `.env` の `ANTHROPIC_API_KEY` と `OPENAI
 - 新しいブラウザで開くと、まず使い始める同意を求める(入口は無く、LLM を呼ばない)。画面の「同意して始める」と同じく
   今の版で同意すると(`POST /api/consent`)初回訪問(`visit`)になり、挨拶の吹き出しが返る
 - 画面(`/`、`/dev`、`/static/talk-core.js`)と返信と履歴に、`ANTHROPIC_API_KEY` と `OPENAI_API_KEY` の値が出てこない
-- `/app/data` がコンテナの外のボリュームで、コンテナを再起動しても会話の履歴と同意と dip の状態が残る
+- `/app/data` がコンテナの外のボリュームで、コンテナを再起動しても会話の履歴と同意と事業者の状態が残る
 
 2026-10-25 に手元(OrbStack)で通しました。挨拶の後のコンテナのメモリは約 200MB でした(Starter は 512MB)。
 
@@ -352,7 +352,7 @@ Render の「Environment」に置きます。`.env` はコンテナに入れま�
 | `ANTHROPIC_API_KEY` | Anthropic の API キー | **【運営者】** Blueprint を作るとき | エージェント、ゲームの AI、履歴書の読み取り、音声相談(既定の `LINE_SIM_PROVIDER=anthropic`) |
 | `OPENAI_API_KEY` | OpenAI の API キー | **【運営者】** Blueprint を作るとき | 求人の意味検索の埋め込み(無ければ部分一致の検索に戻る) |
 | `AICA_TRUST_PROXY` | `1` | Blueprint | IP を `X-Forwarded-For` の最後の値から取る(Render のプロキシの後ろ) |
-| `AICA_INTERNAL_KEY` | 乱数 | Blueprint(`generateValue`) | 音声ワーカーが結果を返すときと、dip の口につなぐときの共有鍵 |
+| `AICA_INTERNAL_KEY` | 乱数 | Blueprint(`generateValue`) | 音声ワーカーが結果を返すときと、事業者の口につなぐときの共有鍵 |
 | `AICA_SECURE_COOKIE` | `1` | `Dockerfile` | 匿名ユーザーIDの Cookie に `Secure` を付ける |
 | `PORT` | `10000` | Render | `scripts/container_start.sh` が `LINE_SIM_PORT` にする |
 
@@ -361,7 +361,7 @@ Render の「Environment」に置きます。`.env` はコンテナに入れま�
 | 環境変数 | サービス | 値 | 入れる者 |
 |---|---|---|---|
 | `AICA_VOICE_WORKER` | `aica` | `0`(Web のコンテナでは音声ワーカーを動かさない)。`1` は移す間と、戻すとき(下の「戻し方」) | Blueprint |
-| `AICA_DIP_PORT` | `aica` | `8020`(音声ワーカー向けの dip の口) | Blueprint |
+| `AICA_PROVIDER_PORT` | `aica` | `8020`(音声ワーカー向けの事業者の口) | Blueprint |
 | `LIVEKIT_URL`、`LIVEKIT_API_KEY`、`LIVEKIT_API_SECRET` | `aica` | LiveKit Cloud のプロジェクト | **【運営者】** Blueprint を作るとき |
 | `DEEPGRAM_API_KEY`、`CARTESIA_API_KEY` | `aica` | 文字起こしと読み上げ | **【運営者】** Blueprint を作るとき |
 | `ANTHROPIC_API_KEY`、`LIVEKIT_*`、`DEEPGRAM_API_KEY`、`CARTESIA_API_KEY` | `aica-voice` | `aica` から写す。`aica` の値を変えたら、Blueprint の「Manual sync」で写し直し、`aica-voice` を「Manual Deploy」する | Blueprint(`fromService`) |
@@ -369,7 +369,7 @@ Render の「Environment」に置きます。`.env` はコンテナに入れま�
 | `VOICE_RESUME_MAX_JOBS` | 両方 | `2`(同時に受ける相談と、温めておくプロセスの数。`aica` では `AICA_VOICE_WORKER=1` のときだけ読む) | Blueprint |
 | `VOICE_RESUME_JOB_MEMORY_LIMIT_MB` | `aica-voice` | `400`(相談 1 件のプロセスの上限。`aica` は既定の 2000) | Blueprint |
 | `AICA_VOICE_MODELS` | `aica-voice` | `1`(build のときにモデルを image に入れる) | Blueprint |
-| `AICA_WEB_HOSTPORT`、`AICA_DIP_PORT`、`AICA_INTERNAL_KEY` | `aica-voice` | `aica` から写す | Blueprint(`fromService`) |
+| `AICA_WEB_HOSTPORT`、`AICA_PROVIDER_PORT`、`AICA_INTERNAL_KEY` | `aica-voice` | `aica` から写す | Blueprint(`fromService`) |
 | `TALK_LAYER_VERSION` | `aica-voice` | `t1`(音声の指示に aica の事実と危ない言葉の決まった文を足す)。`aica` はダッシュボードの値なので写せない。変えるときはそろえる | Blueprint |
 
 LINE 公式アカウントもつなぐときに足すものです(README の「LINE で試す」)。Webhook URL は `https://<名前>.onrender.com/line/webhook` です。
@@ -394,8 +394,8 @@ LINE 公式アカウントもつなぐときに足すものです(README の「L
 
 切り替えの動き:
 
-- 環境変数を保存すると、`aica` は起動し直します(その間は止まる)。Web プロセスと dip の子プロセスは、起動のときに値を読みます
-- 新しい版になるのは、新しく始める相談だけです。始めた相談は、始めた版のまま最後まで進みます(dip の状態の `version`)。戻したときも同じです
+- 環境変数を保存すると、`aica` は起動し直します(その間は止まる)。Web プロセスと事業者の子プロセスは、起動のときに値を読みます
+- 新しい版になるのは、新しく始める相談だけです。始めた相談は、始めた版のまま最後まで進みます(事業者の状態の `version`)。戻したときも同じです
 - 値は小文字で書きます。知らない値(`C2` などの打ち間違いを含む)は、ハーネスを使わない扱いになり、新しく始める正社員の相談が前の playbook の相談に戻ります
 - `CAREER_HARNESS_VERSION` は音声ワーカーが読まないので、`aica-voice` には写しません
 - `TALK_LAYER_VERSION` は音声ワーカーも読みます。`aica-voice` の値は `render.yaml` に書いています。`aica-voice` は自動でデプロイされないので、音声の指示(`voice_resume/`)を変えたら「Manual Deploy」します
@@ -404,8 +404,8 @@ LINE 公式アカウントもつなぐときに足すものです(README の「L
 
 ### 正社員を c2 に切り替える
 
-1. 危ない言葉の決まった文を読み、よいか確かめます。文は `dip_mcp/career/entry.json` の `texts`(`crisis_lead`、`crisis_tail`、`crisis_resume`)、
-   窓口は `dip_mcp/convo/crisis.json` です。組み立てた文は `./.venv/bin/python -c "from dip_mcp.career import c2; print(c2.CRISIS_TEXT)"` で出ます(実 API は使わない)。
+1. 危ない言葉の決まった文を読み、よいか確かめます。文は `provider_mcp/career/entry.json` の `texts`(`crisis_lead`、`crisis_tail`、`crisis_resume`)、
+   窓口は `provider_mcp/convo/crisis.json` です。組み立てた文は `./.venv/bin/python -c "from provider_mcp.career import c2; print(c2.CRISIS_TEXT)"` で出ます(実 API は使わない)。
    直すときは、切り替える前に PR で直します(jyoka/tasks#355 の Decision)
 2. 本番に出している版が、jyoka/tasks#375(消した値を、取っておいた相談からも消す)を含む main であることを確かめます。含まなければ、先に「Manual Deploy」で最新の main を出し、
    `/healthz` が 200 を返すことを確かめます
@@ -429,9 +429,9 @@ LINE 公式アカウントもつなぐときに足すものです(README の「L
 - API キーは Render の環境変数にだけ置き、image にも リポジトリにも入れません(`.dockerignore` が `.env` を外す)
 - ブラウザに渡すのは、匿名ユーザーIDの Cookie(HttpOnly)と、音声相談の部屋に入る数分だけの LiveKit の接続トークンです。
   LLM はすべてサーバーから呼びます
-- dip の MCP サーバー(Web プロセスの子プロセスと、音声ワーカー向けの HTTP の口)は、Web のコンテナで親の環境変数を受け取ります。
+- 事業者の MCP サーバー(Web プロセスの子プロセスと、音声ワーカー向けの HTTP の口)は、Web のコンテナで親の環境変数を受け取ります。
   音声ワーカーは別サービスで、`render.yaml` に書いた環境変数だけを持ちます(`OPENAI_API_KEY` は持たない)
-- 音声ワーカー向けの dip の口(`AICA_DIP_PORT`)は Render の private network にだけ開き、`AICA_INTERNAL_KEY` を付けない要求には
+- 音声ワーカー向けの事業者の口(`AICA_PROVIDER_PORT`)は Render の private network にだけ開き、`AICA_INTERNAL_KEY` を付けない要求には
   401 を返します。鍵が無ければ、その口は開きません
 - `/dev`(開発者画面)も公開 URL で開けます。キーは出ませんが、誰でもシナリオを動かせて費用がかかります
   ([review-2026-10.md の R10](../architecture/review-2026-10.md#r10-本番の-web-サーバーが評価のパッケージと開発者画面を抱えている))
@@ -442,15 +442,15 @@ LINE 公式アカウントもつなぐときに足すものです(README の「L
 同じコンテナに置くと、相談の数だけ増えるメモリで Web も一緒に落ちるためです(2026-10-27 に、待機中だけで 2GB のうち 1.83GB を使っていた)。
 
 - 音声ワーカーは、Render の private network で Web サービスにつなぎます。相談の結果は `aica` の `/api/voice/result` へ、
-  dip(本人の要約、希望の保存、結果の記録)は `aica` のコンテナの dip の MCP サーバー(`AICA_DIP_PORT`)へ送ります。
-  dip の状態は `aica` のディスクにだけあります([review-2026-10.md の R9](../architecture/review-2026-10.md#r9-音声ワーカーがweb-プロセスと同じマシンにいる前提で作られている))
+  事業者(本人の要約、希望の保存、結果の記録)は `aica` のコンテナの事業者の MCP サーバー(`AICA_PROVIDER_PORT`)へ送ります。
+  事業者の状態は `aica` のディスクにだけあります([review-2026-10.md の R9](../architecture/review-2026-10.md#r9-音声ワーカーがweb-プロセスと同じマシンにいる前提で作られている))
 - モデル(VAD、turn detector。約 460MB)は build のときに image に入れます。`aica-voice` にディスクは要らず、起動のたびに取りません
 - LiveKit の環境変数が無ければ、音声のボタンを押すと「準備ができていません」(503)と出て、ターンは使いません。
   LiveKit の環境変数は `aica` に入れ、`aica-voice` は Blueprint が写します(`aica-voice` に無いと、部屋に入っても答えるワーカーがいません)
 - `aica-voice` が落ちても、Render が起動し直します。`aica` は止まりません
 - `aica-voice` は 2 台で動かします(`numInstances: 2`)。LiveKit への接続が切れた 1 台は相談を受けられないので、もう 1 台に受けさせるためです。同時の相談は 1 台 2 件で、合わせて 4 件までです。2 台に分かれて受けることは、本番ではまだ確かめていません
-- `aica` を入れ替える間(ディスクつきなので数秒止まる)の dip の呼び出しは、15 秒で諦めます。相談は、その道具なしで続きます
-  (`voice_resume/dip.py` の `CALL_TIMEOUT`)
+- `aica` を入れ替える間(ディスクつきなので数秒止まる)の事業者の呼び出しは、15 秒で諦めます。相談は、その道具なしで続きます
+  (`voice_resume/provider.py` の `CALL_TIMEOUT`)
 
 ### メモリの見積もり
 
@@ -461,8 +461,8 @@ LINE 公式アカウントもつなぐときに足すものです(README の「L
 | turn detector の推論のプロセス | 約 820MB |
 | 音声ワーカーの本体と forkserver | 約 300MB |
 | 温めておく相談のプロセス(1 つ) | 約 124MB |
-| Web プロセスと dip の子プロセス | 約 210MB |
-| 音声ワーカー向けの dip の MCP サーバー(`AICA_DIP_PORT`) | 測っていない(手元で import しただけで約 61MB RSS) |
+| Web プロセスと事業者の子プロセス | 約 210MB |
+| 音声ワーカー向けの事業者の MCP サーバー(`AICA_PROVIDER_PORT`) | 測っていない(手元で import しただけで約 61MB RSS) |
 
 `aica-voice`(2GB)は、待機中は約 1.4GB(推論 + 本体 + 待機 2 つ)の見込みです。相談中は待機のプロセスが相談のプロセスになり、
 1 つ `VOICE_RESUME_JOB_MEMORY_LIMIT_MB`(400MB)まで使えます。2 件で約 1.9GB です。
@@ -471,7 +471,7 @@ LINE 公式アカウントもつなぐときに足すものです(README の「L
   受付中の 1 件の重さを「上限 / 温めておく数」と見積もるので、2 つを別にすると、最初の相談が始まるまでの数秒に来た 2 人目を断ります
   (`voice_resume.agent.worker_options`)
 - 相談のプロセスが 400MB を超えると、livekit-agents がその相談だけを止めます(ほかの相談と Web は止まらない)。
-  上限が見るのは相談のプロセスだけです。`aica` の音声ワーカーでは、相談ごとの dip の子プロセスは数えず、コンテナ全体が 2GB を
+  上限が見るのは相談のプロセスだけです。`aica` の音声ワーカーでは、相談ごとの事業者の子プロセスは数えず、コンテナ全体が 2GB を
   超えると Web も一緒に止まります(下の 1 つ目の PR の間)
 
 ### 1 つのコンテナで動かしていたサービスを分ける **【運営者】**
@@ -486,7 +486,7 @@ LINE 公式アカウントもつなぐときに足すものです(README の「L
 
 **1 つ目の PR(`aica-voice` を足す)**
 
-`main` に入れると、Render が `aica-voice` を作り、`aica` に `AICA_DIP_PORT=8020` と `VOICE_RESUME_MAX_JOBS=2` を入れて
+`main` に入れると、Render が `aica-voice` を作り、`aica` に `AICA_PROVIDER_PORT=8020` と `VOICE_RESUME_MAX_JOBS=2` を入れて
 デプロイし直します。`aica` の音声ワーカーは残るので、2 つのワーカーが LiveKit に登録され、相談はどちらかが受けます。
 
 `aica-voice` は、登録した時点で本番の相談を受けます。下の 3〜5 のどれかがうまくいかなければ、`aica-voice` の「Settings」で
@@ -500,16 +500,18 @@ LINE 公式アカウントもつなぐときに足すものです(README の「L
 1. Blueprint の同期: Blueprint の「Syncs」を見る
    - OK: 1 つ目の PR を入れた後の同期が、成功になっている
    - OK でないとき: 失敗した同期では何も変わっていません。失敗の理由を読みます(`fromService` の写し方を Render に断られたときも、ここで分かる)
-2. `aica` のデプロイと dip の口: `aica` の「Events」と「Logs」を見る
-   - OK: 1 つ目の PR より後のコミットのデプロイが `Deploy live` になっている。「Logs」に
-     `WARNING: dip MCP server for the voice worker exited` が繰り返し出ていない
-   - OK でないとき: `Deploy live` でなければ「Manual Deploy」→「Deploy latest commit」でします(dip の口は新しいコードで開く)。
-     警告が繰り返し出るなら、`aica` の「Environment」に `AICA_INTERNAL_KEY` があるかを見ます(無ければ dip の口は開かない)
+2. `aica` のデプロイと事業者の口: `aica` の「Events」と「Logs」を見る
+   - OK: 名前を変えた PR(下の「旧い名前からの移行」)か、それより後のコミットのデプロイが `Deploy live` になっている
+     (前のコードのままだと、環境変数とログの名前がここに書いた文字と違い、次の警告も見つからない)。「Logs」に
+     `WARNING: provider MCP server for the voice worker exited` が繰り返し出ていない
+   - OK でないとき: `Deploy live` でなければ「Manual Deploy」→「Deploy latest commit」でします(事業者の口は新しいコードで開く)。
+     デプロイが失敗するなら、「Logs」の理由を読みます。旧い名前のデータで止まっていれば、下の「旧い名前からの移行」をします。
+     警告が繰り返し出るなら、`aica` の「Environment」に `AICA_INTERNAL_KEY` があるかを見ます(無ければ事業者の口は開かない)
 3. `aica-voice` に写した値: `aica-voice` の「Environment」を見る
    - OK: 次の値が、どれも空でない。`ANTHROPIC_API_KEY`、`LIVEKIT_URL`、`LIVEKIT_API_KEY`、`LIVEKIT_API_SECRET`、
-     `DEEPGRAM_API_KEY`、`CARTESIA_API_KEY`、`AICA_INTERNAL_KEY`、`AICA_DIP_PORT`(`8020`)、`AICA_WEB_HOSTPORT`(`<内部の名前>:<ポート>` の形)
+     `DEEPGRAM_API_KEY`、`CARTESIA_API_KEY`、`AICA_INTERNAL_KEY`、`AICA_PROVIDER_PORT`(`8020`)、`AICA_WEB_HOSTPORT`(`<内部の名前>:<ポート>` の形)
    - OK でないとき: Blueprint の「Manual sync」を押してから、`aica-voice` を「Manual Deploy」します
-     (`AICA_DIP_PORT` は同じ同期で `aica` に入るので、写す順番によっては空になりうる)。それでも空なら、`aica` と同じ値を手で入れます
+     (`AICA_PROVIDER_PORT` は同じ同期で `aica` に入るので、写す順番によっては空になりうる)。それでも空なら、`aica` と同じ値を手で入れます
 4. `aica-voice` の起動とモデル: `aica-voice` の「Events」と「Logs」を見る
    - OK: 最新のデプロイが `Deploy live` で、その後に起動し直しが続いていない
    - OK: build のログに `Finished downloading files for livekit.plugins.turn_detector` がある(モデルが image に入った)
@@ -520,13 +522,13 @@ LINE 公式アカウントもつなぐときに足すものです(README の「L
    - 本番の「Logs」には、LiveKit に登録したことを示す行(livekit-agents の `registered worker`)は出ません。本番(`start`)では
      SDK の INFO のログを出さないためです(`line_runtime/log_policy.py`)。登録できたことは、5 の相談で確かめます
 5. 相談 1 件: トークの音声相談のボタンから相談し、2〜3 回話してから「面談を終える」で終える
-   - OK: `aica-voice` の「Logs」に `dip MCP サーバーに接続: http://<内部の名前>:8020/mcp` と、
+   - OK: `aica-voice` の「Logs」に `事業者の MCP サーバーに接続: http://<内部の名前>:8020/mcp` と、
      `面談を開始: user_id=w-…`(終わりが `playbook=あり`)が出る
    - OK: 終えた後、トークに相談のまとめが届く
-   - OK: `aica-voice` の「Logs」に `dip MCP サーバーに接続できません`、`トークへ部屋の始まりを知らせられません`、
+   - OK: `aica-voice` の「Logs」に `事業者の MCP サーバーに接続できません`、`トークへ部屋の始まりを知らせられません`、
      `LINE のトークへの結果送信に失敗` が出ていない
    - `面談を開始` が `aica` の「Logs」に出て、`aica-voice` に出なかったときは、`aica` の音声ワーカーが受けています。もう一度相談します
-   - OK でないとき: dip につながらないなら、2 の dip の口と、3 の `AICA_DIP_PORT`、`AICA_INTERNAL_KEY` を見ます。
+   - OK でないとき: 事業者につながらないなら、2 の事業者の口と、3 の `AICA_PROVIDER_PORT`、`AICA_INTERNAL_KEY` を見ます。
      まとめが届かないなら、3 の `AICA_WEB_HOSTPORT` と `AICA_INTERNAL_KEY` を見ます(鍵が違うと、結果は 401 で断られる)
 
 **2 つ目の PR(`aica` の音声ワーカーを止める)**
@@ -565,16 +567,16 @@ Auto Sync なので、マージはそのまま本番のデプロイです。`aic
 
 **移し終えた後の `aica` のメモリ**
 
-`aica` には、Web プロセスと dip の子プロセス、音声ワーカー向けの dip の MCP サーバーだけが残ります。
+`aica` には、Web プロセスと事業者の子プロセス、音声ワーカー向けの事業者の MCP サーバーだけが残ります。
 上の「メモリの見積もり」の表からの見込みで、Render の上では測っていません。
 
 | いつ | 見込み | 中身 |
 |---|---|---|
-| 待機 | 約 270MB | Web プロセスと dip の子プロセス(約 210MB)+ 音声ワーカー向けの dip の MCP サーバー(手元で import しただけで約 61MB RSS) |
+| 待機 | 約 270MB | Web プロセスと事業者の子プロセス(約 210MB)+ 音声ワーカー向けの事業者の MCP サーバー(手元で import しただけで約 61MB RSS) |
 | 山 | 約 430MB | 待機 + 履歴書の写真を縮める間(最大で約 160MB 増える。`resume_intake/extract.py` の `MAX_DECODED_IMAGE_PIXELS`) |
 
 - 1 つ目の PR の間は、待機だけで約 1.6〜1.7GB の見込みでした。Standard(2GB)のままなら、余りは十分です
-- Starter(512MB)では、山の余りは約 80MB です。相談中の dip の MCP サーバーの呼び出しと、長く動かしたときの増え方は入れていません
+- Starter(512MB)では、山の余りは約 80MB です。相談中の事業者の MCP サーバーの呼び出しと、長く動かしたときの増え方は入れていません
 - Starter に下げるかは、Architecture Brief(`docs/architecture.md`)の「次にやること」の 15 で、測ってから決めます。
   案は、2 つ目の PR を入れてから数日、`aica` の「Metrics」でメモリの最大を見ることです。音声相談と履歴書の読み込みがあった日でも
   400MB ほどに収まれば下げる、という目安です(400MB は推測。512MB との間に余りを残すため)
@@ -582,8 +584,8 @@ Auto Sync なので、マージはそのまま本番のデプロイです。`aic
 
 **確かめていないこと、気をつけること**
 
-- Render の上で `aica-voice` が `aica` の dip と結果の口につながるところは、まだ確かめていません(5 で分かる)。手元では、
-  docker のネットワークで別のコンテナから dip の口につながること、鍵が無いと断られることを確かめました
+- Render の上で `aica-voice` が `aica` の事業者と結果の口につながるところは、まだ確かめていません(5 で分かる)。手元では、
+  docker のネットワークで別のコンテナから事業者の口につながること、鍵が無いと断られることを確かめました
 - `fromService` の `envVarKey` で、ダッシュボードで入れた値(`sync: false`)を写せるかは、まだ確かめていません。
   Render の文書には、ほかのサービスの環境変数を写せるとだけあります。写せなければ `aica-voice` は LiveKit に登録できず、
   相談は `aica` の音声ワーカーが受け続けます(3 で分かる。そのときは `aica-voice` の「Environment」に手で入れる)
@@ -592,6 +594,71 @@ Auto Sync なので、マージはそのまま本番のデプロイです。`aic
 - 相談中のプロセスが 400MB に収まるかは、まだ測っていません。5 の相談の間に、`aica-voice` の SSH で
   `/sys/fs/cgroup/memory.current` と各プロセスの `/proc/<pid>/smaps_rollup` を見て決め直します
 - 音声相談の費用は、まだ費用台帳に載りません([review-2026-10.md の R6](../architecture/review-2026-10.md#r6-音声相談の費用が台帳に載らず上限も効かない))
+
+## 旧い名前からの移行 **【運営者】**
+
+コードの名前を一般の語に変えた PR(task 424)を入れるときに、1 回だけする手順です。本番のディスクには、旧い名前のファイル(SQLite、ロック)と、JSON のキー、SQLite の列があります。
+新しいコードは起動のときに `AICA_LEGACY_PREFIX` の接頭辞の名前を新しい名前に移します。値は旧い名前そのものなので、`render.yaml` にも、この文書にも書きません。`aica` の「Environment」でだけ入れます。
+
+入れないままマージしても、データは変わりません。`state.json` があって新しい名前のデータが無いので、`aica` は理由をログに出して起動で止まります(デプロイが失敗します)。
+
+移すもの:
+
+- ファイル: `<接頭辞>_accounts.db`、`<接頭辞>_events.db`、`<接頭辞>_summaries.db`、`<接頭辞>_events.lock` → `provider_…`
+- SQLite の列(`<接頭辞>_id` → `provider_id`)と、要約の行の中の JSON のキー
+- `state.json` の中の、書いた分のキー(`<接頭辞>_writes` → `provider_writes` と、その中の `<接頭辞>_id` → `provider_id`)
+- 会員のログインID のドメイン(`@<接頭辞>.test` → `@provider.test`)。パスワードは変わりません。文書の例(`docs/usage.md`)のとおりに入れます
+
+会話のチェックポイント(`line_checkpoints.db`)は名前を変えないので、触らず、そのまま読めます。
+
+### 順番
+
+1. **ダッシュボードで両サービスの設定を確かめ、`aica` に `AICA_LEGACY_PREFIX` を入れる。** `aica` と `aica-voice` の「Environment」を見ます。
+   - `aica` に `AICA_LEGACY_PREFIX` を入れます。値は、`data/` の中の `<値>_accounts.db` の `<値>` です(`line_checkpoints.db` の `line` ではありません)。保存で再デプロイを聞かれたら、保存だけにします(今のコードはこの値を読みません)
+   - 名前に旧い名前を含む環境変数を探します。Blueprint に書いたポートの変数は、マージの同期で `AICA_PROVIDER_PORT` が入ります。Blueprint の外で手で入れた変数があれば、`PROVIDER_` で始まる名前(`AICA_` で始まるものは `AICA_PROVIDER_`)でも入れておきます。旧い名前の変数は 5 で消します
+   - `aica-voice` には `AICA_LEGACY_PREFIX` を入れません(ディスクがありません)
+2. **ディスクのスナップショットを確かめる。** `aica` の「Disks」の「Snapshots」で、直近のスナップショットの時刻を見ます。相談の少ない時間を選び、直前の変更が消えてもよいかを決めます。
+   スナップショットからの復元はまだ試していないので(`docs/architecture.md`)、`aica` の「Shell」で写しも作ります。
+
+   ```bash
+   tar czf /app/data/before-rename.tgz -C /app/data --exclude=./cache --exclude=./before-rename.tgz .
+   ```
+
+3. **マージする。** Auto Sync で配信されます。Blueprint の「Syncs」で同期の成功を見て、`aica` の「Events」で `Deploy live` を見ます。なっていなければ「Manual Deploy」→「Deploy latest commit」をします。
+   `aica-voice` の「Environment」に `AICA_PROVIDER_PORT` が入っていることも見ます。空なら「Manual sync」を押してから `aica-voice` を「Manual Deploy」します。`aica-voice` は `aica` の後に新しいコードにします(MCP の Prompt と Resource の名前が新しくなるため)。
+4. **起動のログと、連携済みの本人の表示を確かめる。**
+   - `aica` の「Logs」に `旧い名前のデータを移しました: ファイル N 個、JSON M 個` が 1 回出て、`ERROR:` が出ていないこと。N は `data/` の中の旧い名前のファイルの数です
+   - 連携済みの本人の LINE で「データを見る」と送り、「事業者の会員との連携」が「あり」で、保存した求人と応募がマージの前と同じこと
+   - トークの続きを開き、前の会話が読めること。`aica-voice` から音声相談が 1 回通ること
+5. **環境変数を消す。** 戻さないと決めてからします。`aica` の `AICA_LEGACY_PREFIX` を消してデプロイし直し、起動で止まらないことを見ます。旧い名前の環境変数も両方のサービスから消します。確かめ終えたら、`aica` の「Shell」で `rm /app/data/before-rename.tgz` をします。
+
+### 途中で止まったとき
+
+- 起動のたびに続きから移します。何度動いても同じ結果です。`AICA_LEGACY_PREFIX` を入れたまま、デプロイし直します
+- `旧い名前のファイルと新しい名前のファイル … が両方あります` で止まったら、何も変わっていません。両方を見比べ(新しい方は、環境変数の無いまま起動して作られた空のデータのはずです)、要らない方を退けてからデプロイし直します
+- `… 新しい名前のデータがありません` で止まったら、`AICA_LEGACY_PREFIX` が無いか、値が違います。値を直してデプロイし直します
+- `途中で止まった移行と … の値が違います` で止まったら、値を前に入れたものに戻してデプロイし直します
+- `同じ JSON のオブジェクトに新旧のキーが両方あります` で止まったら、何も変わっていません。戻すときの間に新しいコードが書いた分です。`state.json` のその行を見て、どちらかに 1 つにまとめてからデプロイし直します
+- `… の値が新しい名前の値とぶつかりました` で止まったら、その SQLite は元のままです。表示された値の行を見て、要らない方を消してからデプロイし直します
+
+### 戻し方
+
+**新しいコードのまま直せるなら、直します。** 戻すと、移した後の変更が消えるためです。古いコードは新しい名前のデータを読めず、そのまま戻すと空のデータで動き始めます。戻すときは、データを先に戻します。
+
+1. `aica` の `AICA_LEGACY_PREFIX` を消します(保存だけ)。残したまま新しいコードが起動し直すと、戻したデータをもう一度移します
+2. `aica` の「Shell」で写しを戻します。
+
+   ```bash
+   cd /app/data && rm -f provider_accounts.db provider_events.db provider_summaries.db provider_events.lock provider_migration.inprogress && tar xzf before-rename.tgz
+   ```
+
+   写しが無い、壊れているときは、「Disks」の「Snapshots」からマージの前のスナップショットを戻します(試していない手順です)
+3. すぐに `aica` と `aica-voice` の「Rollbacks」で、マージの前のデプロイに戻します。2 と 3 の間に動いたプロセスが新しい名前のファイルを作っていたら、戻した後に消します
+4. `main` の PR を revert します(Auto Sync が新しいコードと設定を配り直さないように)
+
+写しを作った後に書かれた分(会話、プロフィール、ログイン)は戻りません。
+
+5 の後で戻すときは、写しが無いのでスナップショットからになります(試していない手順です)。消した旧い名前のポートの変数は、4 の revert の同期で入り直します。入るまで `aica-voice` は起動できません。
 
 ## 置くデータ(プライバシーの説明に入れること)
 
@@ -602,7 +669,7 @@ Auto Sync なので、マージはそのまま本番のデプロイです。`aic
 | 場所 | 中身 | 消えるとき |
 |---|---|---|
 | `/app/data/line_checkpoints.db` | 会話 | 本人が「すべて消す」。履歴書を消すと、その前の会話も消える |
-| `/app/data/state.json`、`dip_*.db` | プロフィール(希望、経歴、履歴書の読み取り結果、保存した求人、応募) | 本人が消す、「すべて消す」 |
+| `/app/data/state.json`、`provider_*.db` | プロフィール(希望、経歴、履歴書の読み取り結果、保存した求人、応募) | 本人が消す、「すべて消す」 |
 | `/app/data/voice-resume/` | 本番では書かない。`VOICE_RESUME_WRITE_FILES` を付けないと、音声相談の下書きと文字起こしをファイルに書き出さない(下書きは `state.json` に入る) | - |
 | `/app/data/costs.jsonl` | 匿名ユーザーIDごとの費用 | 消さない(上限を逃れられないように) |
 | `/app/data/quota.json` | 当日のターン数と、当日の接続元の IP | 日付(日本時間)が変わった後、最初にターンかプロフィールの書き込みがあったときに書き直されて消える(それまではファイルに残る) |
@@ -618,7 +685,7 @@ Auto Sync なので、マージはそのまま本番のデプロイです。`aic
 
 - R6 音声相談の費用台帳と、長さに応じたターンの数え方
 - R7 個人情報を保存する範囲と期間
-- R8 dip の状態が 1 つの JSON ファイル
+- R8 事業者の状態が 1 つの JSON ファイル
 - R10 開発者画面を公開に含めるか
 - R11 LiveKit のブラウザ用ライブラリの版
 - R18 ターン数の上限の数の書き方、R20 音声の結果を届けられなかったときの扱い

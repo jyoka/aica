@@ -20,7 +20,7 @@ aica を外に公開する前に、個人情報をどこへ送り、どこに、
 | system prompt の LINE のユーザーID | 外す(3.2) | `PinUserMiddleware` がツールの `line_user_id` を固定しているので、LLM が知る必要がない |
 | 外部サービスの保持 | OpenAI の `store` を切る。Deepgram の改善プログラムから外れる。LiveKit の録音を切る(プランは無料の Build のまま。利用者の決定)。Cartesia は確かめずに使う(利用者の決定)。本番の STT は Deepgram に固定する(3.2) | 設定とプランで、各社に残る量と学習への利用が減る |
 | 保存する期間 | 会話は最後のやりとりから 30 日。使われなくなったユーザーは最後の利用から 180 日。費用台帳の ID は 90 日(3.3) | 30 分で会話は切れ、次の会話は要約から始まる。古い会話は、前の問いのボタンの答えを続けるときのほかは機能に使っていない |
-| 音声相談のファイル | 本番では `data/voice-resume/` に書き出さない(3.3) | 同じ下書きは dip の状態にある。文字起こしは下書きを作った後は使わない |
+| 音声相談のファイル | 本番では `data/voice-resume/` に書き出さない(3.3) | 同じ下書きは事業者の状態にある。文字起こしは下書きを作った後は使わない |
 | 消し方 | 毎日 1 回の掃除で期間を過ぎたものを消し、SQLite は VACUUM する(3.3) | 消した行がファイルの空き領域に残らないように |
 | ログ | ID、種類、件数、有無、例外の型名だけ。値は出さない(3.4) | ログはホスティングの保持の決まりで残り、本人が消せない |
 | AI Gateway | 本文のログを残さない。キャッシュも使わない(3.5)。**利用者が決めたこと** | ゲートウェイに本文が残ると、個人情報が Cloudflare にも残る |
@@ -35,7 +35,7 @@ aica を外に公開する前に、個人情報をどこへ送り、どこに、
 - 公開する aica で出す求人が架空のデモか。架空なら、規約と画面にそう書く
   - 応募フォームの続きの画面(2.1 の #25)は、「氏名」「電話番号」などの必須の入力欄を出します。ポリシーの「名前、住所、電話番号、メールアドレスは、お尋ねしません」と食い違います。
     推奨: デモのままなら、公開の前に入力欄を外し、確定のボタンだけにする(値を受け取らなければ、尋ねたことにならないため)。本物の応募にするなら、ポリシーのその文と第三者提供の項を直す
-- 連携先の求人サービス(今の dip はシミュレーション)を本物にするか。本物にするなら、アカウント連携は第三者提供になり、連携のときに同意が要る
+- 連携先の求人サービス(今の事業者はシミュレーション)を本物にするか。本物にするなら、アカウント連携は第三者提供になり、連携のときに同意が要る
 - 保存期間の数(30 日、180 日、90 日)。理由は 3.3 にあるが、使われ方を見て変えてよい
 - OpenAI の Zero Data Retention を申し込むか(審査と追加の条件がある。7 章)
 - LiveKit Cloud を有料プランにするか。無料プランのままなら、ポリシーに改善への利用を書く(3.2「音声」)
@@ -64,15 +64,15 @@ aica を外に公開する前に、個人情報をどこへ送り、どこに、
 ## 1. 前提
 
 - 公開の形は Render の Web サービスと音声ワーカーの 2 つのサービスです(HLD の 7 章)。`data/` は Web サービスのコンテナのディスクに
-  だけ置きます。音声ワーカーは、相談の結果と dip の読み書きを Render の private network で Web サービスに送り、ディスクを持ちません
+  だけ置きます。音声ワーカーは、相談の結果と事業者の読み書きを Render の private network で Web サービスに送り、ディスクを持ちません
 - 使う人は一般の求職者です。アルバイトを探す高校生など、18 歳未満も使うと考えます
 - aica のログインはありません。Web は Cookie の匿名ユーザーID(`w-…`)、LINE は鍵つきのハッシュの LINE のユーザーID(`l-…`)で人を分けます
 - 匿名ユーザーIDそのものは名前ではありません。ただ、その ID にひも付く会話や履歴書の読み取り結果には、本人が分かる内容が入りえます。
   なので、この設計では、ユーザーにひも付くデータはすべて個人情報として扱います
 - 履歴書とトークには、病歴、障害、犯罪歴などの要配慮個人情報が入りえます(例: 「持病があるので夜勤は避けたい」)。
   aica からは聞きませんが、本人が書くことは止められません
-- dip の行動の元データ(`data/dip_events.db`)と会員のログインは、今はシミュレーションの架空のデータです。
-  ただし、公開した aica の本番のユーザーが書いた分(保存、応募など)は `data/state.json` の `dip_writes` に入ります
+- 事業者の行動の元データ(`data/provider_events.db`)と会員のログインは、今はシミュレーションの架空のデータです。
+  ただし、公開した aica の本番のユーザーが書いた分(保存、応募など)は `data/state.json` の `provider_writes` に入ります
 
 ## 2. 個人情報の流れの棚卸し
 
@@ -84,7 +84,7 @@ aica を外に公開する前に、個人情報をどこへ送り、どこに、
 |---|---|---|---|---|---|
 | 1 | 履歴書・職務経歴書のファイル本体(PDF、JPEG、PNG、10MB まで)。氏名、住所、写真、生年月日、電話、メール、学歴、職歴を含みうる | Anthropic(既定。Messages API の `document` か `image` のブロックに base64 で埋め込む。task 236)。`RESUME_INTAKE_PROVIDER=openai` なら OpenAI(Responses API に base64 で埋め込む)。テキストのある PDF はテキストだけ(3.2 の案 B) | しない(メモリだけ) | - | `line_runtime/server.py:955`、`:966`、`resume_intake/extract.py:64-70`、`:94-100` |
 | 2 | 履歴書のファイル名(氏名が入りがち) | 送らない(Anthropic のブロックには名前の欄が無い。OpenAI には形式だけの固定の名前 `resume.pdf`) | しない。トークには「履歴書(PDF)」のような種類だけ | - | `resume_intake/extract.py:69`、`line_runtime/server.py:950-952`、`:979` |
-| 3 | 履歴書の読み取り結果(学歴、職歴、勤務先、資格、自己 PR など)。`personal` は空、電話、メール、郵便番号は消す。氏名や住所が出力に混ざったときは、コードでは消えない | 毎ターン、要約の `uploaded_resume` として LLM へ(エージェントと音声アドバイザー) | `data/state.json` の `resume_upload`(最新の 1 件) | プロフィールで履歴書を消す、「すべて消す」まで | `resume_intake/extract.py:27-28`、`:102`、`dip_mcp/logic.py:1044-1057`、`:1087-1092`、`dip_mcp/profile.py:229-242` |
+| 3 | 履歴書の読み取り結果(学歴、職歴、勤務先、資格、自己 PR など)。`personal` は空、電話、メール、郵便番号は消す。氏名や住所が出力に混ざったときは、コードでは消えない | 毎ターン、要約の `uploaded_resume` として LLM へ(エージェントと音声アドバイザー) | `data/state.json` の `resume_upload`(最新の 1 件) | プロフィールで履歴書を消す、「すべて消す」まで | `resume_intake/extract.py:27-28`、`:102`、`provider_mcp/logic.py:1044-1057`、`:1087-1092`、`provider_mcp/profile.py:229-242` |
 | 4 | Web のトークの本文 | Anthropic(既定。`LINE_SIM_PROVIDER=openai` なら OpenAI)。今の会話の全文を毎ターン送る | `data/line_checkpoints.db` | 「すべて消す」、履歴書を消したときまで。それ以外は消さない | `line_runtime/runtime.py:69-75`、`:142`、`:321-329`、`line_runtime/agent.py:98-104` |
 | 5 | LINE のトークの本文 | LINE プラットフォーム(本人が LINE で送る)、Anthropic(既定)か OpenAI | 4 と同じ | 4 と同じ | `line_runtime/server.py:481-496`、`:555-575` |
 | 6 | LINE の userId(LINE が付ける本人の ID) | LINE(返信と push の宛先) | しない。処理の間だけメモリ | - | `line_runtime/server.py:481-485`、`line_runtime/line_channel.py:5-7` |
@@ -92,24 +92,24 @@ aica を外に公開する前に、個人情報をどこへ送り、どこに、
 | 8 | Cookie `aica_uid` | - | 本人のブラウザ | 最初の発行から 400 日。発行のときにしか書かないので、使い続けても延びない | `line_runtime/server.py:97-114` |
 | 9 | IP アドレス | - | `data/quota.json`(その日の分)、uvicorn のアクセスログ(標準出力。公開後はホスティングのログ) | `quota.json` は日付が変わるまで。ログはホスティングの決まり(不明) | `line_runtime/quota.py:19`、`:133-137`、`line_runtime/server.py:171`、`:1077` |
 | 10 | 声(音声そのもの) | LiveKit Cloud(WebRTC で中継)、Deepgram(文字起こし。既定)、OpenAI(文字起こし。`VOICE_RESUME_STT_PROVIDER=openai` のときだけ) | しない | LiveKit Cloud の Agent Observability が有効なら、録音と文字起こしが LiveKit Cloud に 30 日残る(7 章。このプロジェクトで有効かは不明) | `voice_resume/agent.py:105-132`、`voice_resume/stt.py:21-33`、`:37-43`、`voice_resume/config.py:27` |
-| 11 | 音声の文字起こし | Anthropic(既定。`VOICE_RESUME_PROVIDER=openai` なら OpenAI)。音声アドバイザーの会話で毎ターン、相談の終わりの下書き | `data/voice-resume/transcript-<時刻>.json` | 下書きを消す、「すべて消す」まで。トークに届かなかった相談(410 以外)のファイルは、dip の状態から指されず消えない | `voice_resume/agent.py:107`、`voice_resume/drafter.py:31-40`、`voice_resume/outputs.py:62-77`、`voice_resume/advisor.py:689-690` |
+| 11 | 音声の文字起こし | Anthropic(既定。`VOICE_RESUME_PROVIDER=openai` なら OpenAI)。音声アドバイザーの会話で毎ターン、相談の終わりの下書き | `data/voice-resume/transcript-<時刻>.json` | 下書きを消す、「すべて消す」まで。トークに届かなかった相談(410 以外)のファイルは、事業者の状態から指されず消えない | `voice_resume/agent.py:107`、`voice_resume/drafter.py:31-40`、`voice_resume/outputs.py:62-77`、`voice_resume/advisor.py:689-690` |
 | 12 | 音声アドバイザーが話す文(本人の話をくり返すことがある) | Cartesia(読み上げ) | しない | - | `voice_resume/agent.py:108-114` |
 | 13 | 会話中の調べものの問い(会社名、エリアなど) | Anthropic の web 検索(既定。検索エンジンにも届く)か OpenAI の web 検索 | しない | - | `voice_resume/advisor.py:423-472`、`:726-744` |
-| 14 | 本人が話した希望と本人について(16 項目。経験、不安、目的など。task 255 で正社員のヒアリングのなぜ今、次にやりたいこと、人と働く形を足して 19 項目) | 毎ターン、要約の `stated_preferences` として LLM へ | `data/state.json` の `preferences` | プロフィールの各項目、「すべて消す」まで。直すのは Web はプロフィール画面、LINE はトークで言い直す(トークの AI が `save_user_preferences` で上書きする。足した 3 つも同じ) | `dip_mcp/logic.py:822-857`、`dip_mcp/profile.py:106-131` |
-| 15 | 雇用区分の根拠(本人の発言そのまま、200 字まで。電話とメールだけ伏せる。住所は伏せない) | 毎ターン、要約の `track_history`(直近 5 件)として LLM へ | `data/state.json` の `track_history` | 「すべて消す」まで | `dip_mcp/logic.py:876-913` |
-| 16 | 相談のまとめと会話の結果の理由(電話、メール、住所らしい所は伏せる) | 毎ターン、要約の `consultation_summary` として LLM へ | `data/state.json` の `outcomes` | 「すべて消す」まで | `dip_mcp/logic.py:1107-1138` |
-| 17 | 音声相談の結果(下書き、話した希望、求人、ファイルのパス、部屋) | - | `data/state.json` の `voice_results`、`data/voice-resume/` の 4 つのファイル | 下書きを消す、「すべて消す」まで | `dip_mcp/logic.py:960-1001`、`voice_resume/outputs.py:62-77` |
-| 18 | 保存した求人、応募、応募フォームの続き | 連携した人は、dip の行動の元データへ | `data/state.json` の `dip_writes`、`data/dip_events.db`(追記だけ) | `dip_writes` は「すべて消す」まで。元データは消さない。フォームの続きは項目名だけを書き、値は書かない(値は会話の 4 に残る) | `dip_mcp/behavior.py:149-169`、`dip_mcp/logic.py:714-731` |
-| 19 | dip の会員のログイン ID、パスワードのハッシュ、連携の表 | - | `data/dip_accounts.db` | 連携の解除、「すべて消す」まで(シミュレーション) | `dip_mcp/accounts.py:49-80` |
+| 14 | 本人が話した希望と本人について(16 項目。経験、不安、目的など。task 255 で正社員のヒアリングのなぜ今、次にやりたいこと、人と働く形を足して 19 項目) | 毎ターン、要約の `stated_preferences` として LLM へ | `data/state.json` の `preferences` | プロフィールの各項目、「すべて消す」まで。直すのは Web はプロフィール画面、LINE はトークで言い直す(トークの AI が `save_user_preferences` で上書きする。足した 3 つも同じ) | `provider_mcp/logic.py:822-857`、`provider_mcp/profile.py:106-131` |
+| 15 | 雇用区分の根拠(本人の発言そのまま、200 字まで。電話とメールだけ伏せる。住所は伏せない) | 毎ターン、要約の `track_history`(直近 5 件)として LLM へ | `data/state.json` の `track_history` | 「すべて消す」まで | `provider_mcp/logic.py:876-913` |
+| 16 | 相談のまとめと会話の結果の理由(電話、メール、住所らしい所は伏せる) | 毎ターン、要約の `consultation_summary` として LLM へ | `data/state.json` の `outcomes` | 「すべて消す」まで | `provider_mcp/logic.py:1107-1138` |
+| 17 | 音声相談の結果(下書き、話した希望、求人、ファイルのパス、部屋) | - | `data/state.json` の `voice_results`、`data/voice-resume/` の 4 つのファイル | 下書きを消す、「すべて消す」まで | `provider_mcp/logic.py:960-1001`、`voice_resume/outputs.py:62-77` |
+| 18 | 保存した求人、応募、応募フォームの続き | 連携した人は、事業者の行動の元データへ | `data/state.json` の `provider_writes`、`data/provider_events.db`(追記だけ) | `provider_writes` は「すべて消す」まで。元データは消さない。フォームの続きは項目名だけを書き、値は書かない(値は会話の 4 に残る) | `provider_mcp/behavior.py:149-169`、`provider_mcp/logic.py:714-731` |
+| 19 | 事業者の会員のログイン ID、パスワードのハッシュ、連携の表 | - | `data/provider_accounts.db` | 連携の解除、「すべて消す」まで(シミュレーション) | `provider_mcp/accounts.py:49-80` |
 | 20 | 費用台帳(ユーザーID、イベントの種類、モデル、トークン数) | - | `data/costs.jsonl` | 消さない。「すべて消す」でも残る | `line_runtime/ledger.py:70-84`、`line_runtime/server.py:793-794` |
-| 21 | 意味検索の問い(エージェントが作るキーワード) | OpenAI(embedding) | しない(プロセスのメモリに 512 件まで) | - | `dip_mcp/embedding.py:60-84`、`dip_mcp/logic.py:405` |
-| 22 | 画面で直したときの知らせ(直した値) | 次のターンで LLM へ | `data/state.json` の `profile_changes`(最大 20) | 渡し終えたら消す | `dip_mcp/profile.py:91-104`、`:312-319` |
+| 21 | 意味検索の問い(エージェントが作るキーワード) | OpenAI(embedding) | しない(プロセスのメモリに 512 件まで) | - | `provider_mcp/embedding.py:60-84`、`provider_mcp/logic.py:405` |
+| 22 | 画面で直したときの知らせ(直した値) | 次のターンで LLM へ | `data/state.json` の `profile_changes`(最大 20) | 渡し終えたら消す | `provider_mcp/profile.py:91-104`、`:312-319` |
 | 23 | ログ | ホスティングのログ(公開後) | 標準出力 | ホスティングの決まり(不明) | 3.4 の表 |
 | 24 | 将来: LLM への全リクエスト | Cloudflare AI Gateway | - | 3.5 の決まりで、本文は残さない | - |
 | 25 | 応募フォームの続きの入力値(`/liff/apply`)。残りの項目名が「氏名」「電話番号」などのことがあり、その欄が必須の入力になる。task 207 から、欄には架空の値(`DEMO_FORM_VALUES`)を最初から入れ、「本物の情報は入れないでください」と出す | - | しない。受け取って捨て、応募の確定だけを書く | - | `line_runtime/server.py` の `_apply_form_page`、`_apply_submit` |
-| 26 | 正社員のヒアリングの職歴カード(直近の職歴 2 件の、何をしていたか・どのくらい・どうなったか。勤め先の名前を含みうる)、今のあなたに近いの(segment)、segment だけの問いの答え(上げたいもの、変えたい理由など)。task 255 で足した。電話、メール、住所らしい値と 200 字を超える値は入れない | 毎ターン、要約の `career_profile` として LLM へ。相談の間は、本人の発言として Anthropic(既定)へ | `data/state.json` の `career_profile`。進めている相談の状態は `career`(閉じたら消す) | 最後の利用から 180 日(1 人の行ごと)。プロフィールの各欄、「すべて消す」、LINE の「データを消す」。ポリシー 1.4 の §2 の「相談で話した希望や、ご自身のこと」、§6 の「希望、相談のまとめ、読み取った経歴」と同じ扱いで、版を上げずに範囲に入る。§7 の見る・直す・消す・書き出すは、Web はプロフィール画面(欄ごと)と「データを書き出す」。LINE は「データを見る」(書き出すも兼ねる)、トークで言い直す(トークの AI が dip のツール `update_career_card` で、保存している欄を本人の言葉のまま上書きする。数と区切りは作らない。保存していない欄は作らない)、「データを消す」 | `dip_mcp/career/store.py` の `update`、`dip_mcp/profile.py` の `edit_career_item`、`delete_career_item` |
+| 26 | 正社員のヒアリングの職歴カード(直近の職歴 2 件の、何をしていたか・どのくらい・どうなったか。勤め先の名前を含みうる)、今のあなたに近いの(segment)、segment だけの問いの答え(上げたいもの、変えたい理由など)。task 255 で足した。電話、メール、住所らしい値と 200 字を超える値は入れない | 毎ターン、要約の `career_profile` として LLM へ。相談の間は、本人の発言として Anthropic(既定)へ | `data/state.json` の `career_profile`。進めている相談の状態は `career`(閉じたら消す) | 最後の利用から 180 日(1 人の行ごと)。プロフィールの各欄、「すべて消す」、LINE の「データを消す」。ポリシー 1.4 の §2 の「相談で話した希望や、ご自身のこと」、§6 の「希望、相談のまとめ、読み取った経歴」と同じ扱いで、版を上げずに範囲に入る。§7 の見る・直す・消す・書き出すは、Web はプロフィール画面(欄ごと)と「データを書き出す」。LINE は「データを見る」(書き出すも兼ねる)、トークで言い直す(トークの AI が事業者のツール `update_career_card` で、保存している欄を本人の言葉のまま上書きする。数と区切りは作らない。保存していない欄は作らない)、「データを消す」 | `provider_mcp/career/store.py` の `update`、`provider_mcp/profile.py` の `edit_career_item`、`delete_career_item` |
 
-`data/dip_summaries.db`(`dip_mcp/summarize.py:30`)は、#18 の元データ(`data/dip_events.db`)からバッチで作る会員ごとの要約です。#18 の元データと同じ扱いにします(連携した人の行動だけが入る)。
+`data/provider_summaries.db`(`provider_mcp/summarize.py:30`)は、#18 の元データ(`data/provider_events.db`)からバッチで作る会員ごとの要約です。#18 の元データと同じ扱いにします(連携した人の行動だけが入る)。
 LINE の webhook のイベント ID(`data/line_events.json`)は LINE が付ける乱数で、ユーザーが分からないので個人情報に入れません(`line_runtime/line_channel.py:108-112`)。
 評価の会話(`evals/results/`)は架空のペルソナで、本番のユーザーは通らないので対象外です。
 
@@ -163,14 +163,14 @@ LINE の webhook のイベント ID(`data/line_events.json`)は LINE が付け�
   - ファイル名を送らない。`content_part` の `filename` を、形式だけの固定の名前(例 `resume.pdf`)にする(`resume_intake/extract.py:69`)
   - `responses.parse` に `store=False` を付ける(OpenAI に応答を残さない)
 - 理由
-  - 氏名はコードでは確実に見分けられません(`dip_mcp/logic.py:791` のコメントと同じ判断)。C と D は「消したつもりで届く」失敗が見えにくい
+  - 氏名はコードでは確実に見分けられません(`provider_mcp/logic.py:791` のコメントと同じ判断)。C と D は「消したつもりで届く」失敗が見えにくい
   - E は本人が選べ、何が届くかを本人が分かります
   - B は写真を確実に外せる場面(テキストのある PDF)だけに効きます。読み取りの質が落ちないかを、`resume_intake/samples` で比べてから入れます
 
 #### トークの本文(#4、#5)
 
 - **推奨: 本人の発言を会話に入れる前に、電話、メール、住所らしい所を `[個人情報を削除]` に置き換える。**
-  置き換えは `redact_pii(text, extra=address_spans)`(相談のまとめと同じ決まり。`dip_mcp/logic.py:1124`)で、`turn.accept` の中で行う
+  置き換えは `redact_pii(text, extra=address_spans)`(相談のまとめと同じ決まり。`provider_mcp/logic.py:1124`)で、`turn.accept` の中で行う
 - 理由: aica は電話、メール、住所を使いません。LINE の共通ルールも聞き出さない決まりです(`line_runtime/agent.py:28`)。
   伏せれば、LLM にも会話の保存にも届きません
 - 画面: 伏せたときは、本人の吹き出しに「電話番号などは送らないようにしました」と小さく出す。本人が書いた文と保存された文が違う理由が分かるようにする
@@ -221,17 +221,17 @@ LINE の webhook のイベント ID(`data/line_events.json`)は LINE が付け�
 | データ | 残す理由 | 推奨の期間 | 消し方 |
 |---|---|---|---|
 | 会話(`data/line_checkpoints.db`) | 30 分以内の続きと、前の問いのボタンの答えの続き(conversation-layer.md §4.16)、画面の描き直し。問い合わせと不正利用の調べ | 会話(`thread_id`)ごとに、最後のやりとりから 30 日 | 掃除が `checkpoints` と `writes` の行を消し、VACUUM する |
-| dip の状態のユーザー(`data/state.json`) | 次の相談で希望とまとめを引き継ぐ | 最後の利用から 180 日 | 掃除がユーザーの行を丸ごと外す。「すべて消す」と違い、持ち越す値も残さない(下の「消し方」) |
+| 事業者の状態のユーザー(`data/state.json`) | 次の相談で希望とまとめを引き継ぐ | 最後の利用から 180 日 | 掃除がユーザーの行を丸ごと外す。「すべて消す」と違い、持ち越す値も残さない(下の「消し方」) |
 | 履歴書の読み取り結果 | 同上 | ユーザーと同じ(180 日) | 同上 |
 | 音声相談のファイル(`data/voice-resume/`) | 下書きを作るまでの入力。運営者の調べもの | 本番では書き出さない | 書き出しを設定で止める(既定は止める。開発のときだけ書く) |
 | 費用台帳(`data/costs.jsonl`) | 費用を人ごと、日ごとに数える | ユーザーIDは 90 日。過ぎたら日ごとの合計だけ残す | 掃除が 90 日を過ぎた行を日ごとの合計の行に置き換える |
 | ターン数(`data/quota.json`) | その日の上限 | 今のまま(日付が変わると数え直す) | - |
 | Cookie `aica_uid` | 同じブラウザを同じ人として扱う | 最後に画面を開いた日から 180 日(ユーザーの期間に合わせる) | `ANON_COOKIE_MAX_AGE` を 180 日にし、画面を開くたびに同じ ID で Cookie を書き直して期限を延ばす(下の注) |
-| 連携の表(`data/dip_accounts.db`) | 連携している間、dip の会員を引く | 連携の間。ユーザーを消すときに外す | 今のまま(`State.reset_user` が外す) |
+| 連携の表(`data/provider_accounts.db`) | 連携している間、事業者の会員を引く | 連携の間。ユーザーを消すときに外す | 今のまま(`State.reset_user` が外す) |
 | アクセスログ、アプリのログ | 障害と不正利用の調べ | ホスティングの保持に任せ、30 日以内の設定にする | ホスティングの設定(Render の保持は要確認) |
 | バックアップ | 壊れたときの戻し | 7 日 | 消したものも、バックアップから 7 日以内に消える、とポリシーに書く |
 
-- 「最後の利用」は、ターン、プロフィールの操作、音声相談の結果のどれかの最後の時刻です。dip の状態に `last_seen_at` を足して記録します
+- 「最後の利用」は、ターン、プロフィールの操作、音声相談の結果のどれかの最後の時刻です。事業者の状態に `last_seen_at` を足して記録します
 - Cookie の期限は、定数を変えるだけでは「最後の利用から」になりません
   - 今の `_issue` は、Cookie が無いときにしか `set_cookie` を呼びません(`line_runtime/server.py:107-115`)。なので期限は「最初の発行から」数えます
   - 定数だけを 180 日にすると、毎日使う人でも 181 日目に Cookie が切れ、新しい `w-…` になります。前の希望とまとめは引き継げず、古い ID のデータは本人が開けないまま、さらに 180 日残ります
@@ -239,7 +239,7 @@ LINE の webhook のイベント ID(`data/line_events.json`)は LINE が付け�
   - 理由: トーク画面は開いたまま何日も使うことは少なく、使うたびにまず `GET /` を通ります。画面を開いた時刻で延ばせば、「最後の利用から 180 日」とほぼ同じになります。API の応答ごとに書き直すより、変える所が 1 か所で済みます
   - ずれ: 画面を開いたまま 180 日を超えて使い続けると、その間に期限が来ます。現実には起きにくいので受け入れます
 - 期間の数の理由
-  - 30 日(会話): 会話は 30 分空くと切れ、次の会話は dip の要約から始まります(HLD の 4.8)。古い会話を機能に使うのは、前の問いのボタンの答えを
+  - 30 日(会話): 会話は 30 分空くと切れ、次の会話は事業者の要約から始まります(HLD の 4.8)。古い会話を機能に使うのは、前の問いのボタンの答えを
     続けるときだけです(この期間が上限。conversation-layer.md §4.16)。問い合わせや不正利用の調べにも 1 か月は要ると見ました
   - 180 日(ユーザー): アルバイト探しは数週間、正社員の転職は数か月かかるので、その間の再訪で前の希望を引き継げる長さです。
     数は推測で、使われ方を見て変えてよい値です
@@ -253,26 +253,26 @@ LINE の webhook のイベント ID(`data/line_events.json`)は LINE が付け�
 #### 消し方
 
 - 掃除を 1 つのモジュールにまとめ、いつも Web プロセスの中で走らせる。呼ぶのは、Web プロセスの起動時と 1 日 1 回の定期実行と、手で走らせる CLI(`python -m line_runtime.purge`)
-- ユーザーを消すときは、`server.profile_forget` と同じ順番にする。会話を消してから dip の状態を消し、音声のファイルを消す。
+- ユーザーを消すときは、`server.profile_forget` と同じ順番にする。会話を消してから事業者の状態を消し、音声のファイルを消す。
   ターンの排他(`user_lock`)の中で行う
 - CLI の扱い: `user_lock` は Web プロセスのメモリの `asyncio.Lock` です(`line_runtime/runtime.py:123`、`:190`)。会話の番号のキャッシュ `_threads`(`:124`)と、未読のアップロード `app.state.unread_uploads`(`line_runtime/server.py:811`)も Web プロセスにあります。別プロセスの CLI はどれも触れません。
-  CLI が自分で消すと、進んでいるターンが、消す前に読んだ要約を新しいチェックポイントに書き、dip の状態も作り直します。消したはずの内容が残ります
+  CLI が自分で消すと、進んでいるターンが、消す前に読んだ要約を新しいチェックポイントに書き、事業者の状態も作り直します。消したはずの内容が残ります
   - 案 a: CLI は Web プロセスを止めているときだけ使う。定期の掃除は Web プロセスの中だけで行う
   - 案 b: CLI は Web プロセスの内部の口(例 `POST /api/internal/purge`)を呼ぶだけにする。口は `AICA_INTERNAL_KEY` で守る(`_require_internal`、`line_runtime/server.py:158`)。消す処理は Web プロセスの中で `user_lock` を取って行う(推奨)
   - 案 b にしたのは、本番の Web プロセスは止めずに動き続けるので、案 a では CLI を使える時がほぼ無いからです。消す道も 1 本になり、`_threads` と `unread_uploads` の片付けも `profile_forget` と同じ所でできます
 - SQLite は消した後に VACUUM する。しないと、消した行がファイルの空き領域に残る
-- `state.json` は書くたびに全体を書き直すので、消した値はファイルに残らない(`dip_mcp/data.py:213-217`)
+- `state.json` は書くたびに全体を書き直すので、消した値はファイルに残らない(`provider_mcp/data.py:213-217`)
   - ただし、ファイルを置き換えた後も、ディスクの空きブロックには古い中身が残りえます。VACUUM の後の SQLite も同じです。Render のディスクが暗号化されているかを、6 章の Render の確認と一緒に見ます
 - 掃除のログは件数だけを出す(「会話 12 件、ユーザー 3 人を消した」)
 
 #### 期間で消すときは、ユーザーの行を丸ごと外す
 
-- 今の「すべて消す」の `profile.forget_all`(`dip_mcp/profile.py:286-306`)は、ユーザーの行を消し切りません
-  - `state.reset_user` の後、同じユーザーIDの行に `_KEPT_ON_FORGET`(`dip_mcp/profile.py:283`)の連番と `forgotten_voice_rooms` を書き戻します(`:296-305`)
+- 今の「すべて消す」の `profile.forget_all`(`provider_mcp/profile.py:286-306`)は、ユーザーの行を消し切りません
+  - `state.reset_user` の後、同じユーザーIDの行に `_KEPT_ON_FORGET`(`provider_mcp/profile.py:283`)の連番と `forgotten_voice_rooms` を書き戻します(`:296-305`)
   - 例: 架空の `w-0000000000000000` に音声の部屋が 1 つある状態で `forget_all` を呼ぶと、`state.json` の `users` にそのIDの行が `forgotten_voice_rooms` つきで残ります
   - なので、期間で消す掃除が `forget_all` をそのまま呼ぶと、180 日を過ぎたユーザーの行がいつまでも残ります
 - **推奨: 期間で消す掃除は `forget_all` を使わず、ユーザーの行を丸ごと外す。**
-  - 外すのは、そのユーザーと、同じブラウザのシナリオ用ユーザー(`{ID}:…`)の行です。`state.json` の `users` から外し、連携の表(`data/dip_accounts.db`)も外します。会話、音声のファイル、`_threads`、`unread_uploads` は `profile_forget` と同じ順番で片付けます
+  - 外すのは、そのユーザーと、同じブラウザのシナリオ用ユーザー(`{ID}:…`)の行です。`state.json` の `users` から外し、連携の表(`data/provider_accounts.db`)も外します。会話、音声のファイル、`_threads`、`unread_uploads` は `profile_forget` と同じ順番で片付けます
   - 持ち越す値も残しません。理由: 180 日も使われていなければ、消す前に始めた音声相談の結果が後から届くことはありません(部屋のトークンの期限は 5 分、`voice_resume/livekit_token.py:19`)。古いリンクの番号がぶつかる心配も、Cookie が同じ 180 日で切れるのでほぼありません
   - fixtures のユーザーそのもの(評価用の架空のユーザー、例 `sim-new`)は掃除しません。個人情報ではなく、消すと評価が壊れるためです
 - 本人が「すべて消す」をしたときに持ち越す行は、残す理由と期限を決める
@@ -289,11 +289,11 @@ LINE の webhook のイベント ID(`data/line_events.json`)は LINE が付け�
 | 残るもの | 推奨 |
 |---|---|
 | 費用台帳の行(ユーザーIDつき) | 「すべて消す」で、その人の行のユーザーIDを `deleted` に置き換える。金額とトークン数は残す |
-| dip の状態のユーザーの行(ユーザーIDと、連番と、消す前の音声の部屋の名前) | 残す。消す前に始めた面談の結果を断り、古いリンクで新しい下書きを開かないため。部屋の名前は 1 日、行は 180 日で外す(上の「期間で消すときは、ユーザーの行を丸ごと外す」) |
+| 事業者の状態のユーザーの行(ユーザーIDと、連番と、消す前の音声の部屋の名前) | 残す。消す前に始めた面談の結果を断り、古いリンクで新しい下書きを開かないため。部屋の名前は 1 日、行は 180 日で外す(上の「期間で消すときは、ユーザーの行を丸ごと外す」) |
 | その日のターン数(`quota.json`) | 残す。消すと上限を逃れられるため(今と同じ)。日付が変わると消える |
 | 外部サービスに残る分 | aica からは消せない。先方の保持(7 章)が過ぎると消える、とポリシーに書く |
 | バックアップ | 7 日以内に消える、とポリシーに書く |
-| dip の行動の元データに書いた行動(連携した人) | 連携先のサービスのデータになる。連携先の決まりに従う、とポリシーに書く |
+| 事業者の行動の元データに書いた行動(連携した人) | 連携先のサービスのデータになる。連携先の決まりに従う、とポリシーに書く |
 
 ### 3.4 ログに値を出さない決まり
 
@@ -313,7 +313,7 @@ LINE の webhook のイベント ID(`data/line_events.json`)は LINE が付け�
 | `voice_resume/advisor.py:516` | 例外の文(`{exc}`)をツールの結果として LLM に返す。会話の履歴にも残る | 決まった文だけを返す(「下書きの保存に失敗しました。その旨を伝えて謝ってください。」)。例外の文は LLM にも渡さない |
 | `line_runtime/server.py:492` | `log.exception` で LINE のイベントの失敗のトレースバックを出す。最後の行の例外の文に、LLM の API のエラーの文が入りうる(上の推測と同じ) | 型名だけにする(`line_channel.py:299` と同じ形) |
 | livekit-agents と OpenAI の SDK のログ | 本番で INFO のまま(`voice_resume/agent.py:156`) | 本番では `livekit`、`openai`、`httpx` のロガーを WARNING にする。livekit-agents が INFO で発話を出すかは確かめていない |
-| uvicorn のアクセスログ | IP とパスとクエリを出す(`/dip/login?linkToken=…` を含む) | 残す。値は 10 分で切れる linkToken と番号だけ。保持はホスティングで 30 日以内にする |
+| uvicorn のアクセスログ | IP とパスとクエリを出す(`/provider/login?linkToken=…` を含む) | 残す。値は 10 分で切れる linkToken と番号だけ。保持はホスティングで 30 日以内にする |
 
 - テスト: 架空の目印の値(例 `みほん市みほん町1-2-3`、`090-0000-0000`)を発言、希望、文字起こしに入れて流れを動かし、`caplog` にその値が出ないことを確かめる
 - 新しくログを足すときの決まりとして、LLD の 8 章に書く
@@ -406,30 +406,30 @@ LIFF の画面に出す最初の同意は、LINE の文言です。
 |---|---|---|
 | `event_input` が本人の文をそのまま会話に入れ、会話を消すのは「すべて消す」と履歴書を消すときだけ | そのまま(`line_runtime/runtime.py:69-75`、`:239-260`) | 電話、メール、住所らしい所を伏せてから入れる(3.2)。会話ごとに 30 日で消す(3.3) |
 | `voice_resume/outputs.py` が文字起こしを `data/voice-resume/` に書き、消すのはプロフィールの操作だけ | そのまま(`voice_resume/outputs.py:62-77`) | 本番では書き出さない(3.3)。トークに届かなかった相談のファイルが残る穴(2.1 の #11)も、書かなければ起きない |
-| dip の状態に、ユーザーを消す期限が無い | そのまま(`dip_mcp/data.py:227-261`) | 最後の利用から 180 日で消す(3.3) |
+| 事業者の状態に、ユーザーを消す期限が無い | そのまま(`provider_mcp/data.py:227-261`) | 最後の利用から 180 日で消す(3.3) |
 | `voice_resume/agent.py` が本人が話した希望を INFO で出す | そのまま(`voice_resume/agent.py:79-81`) | 「あり / なし」と数にする(3.4) |
-| 音声相談の途中で「すべて消す」をしても、その後の通話で保存した雇用区分と希望は dip に残る | そのまま。消した部屋を見るのは `server.voice_result_in`(`line_runtime/server.py:902`)だけで、`DipMCP.set_search_track`、`save_user_preferences`(`voice_resume/dip.py:66-84`)は見ない。止まるのは `_record_outcome` だけ(`voice_resume/advisor.py:527-529`) | 下の「音声相談の途中で消したとき」 |
-| `resume_form` が住所らしい値を断らない | 半分直っている。task 181 から、dip には答えた項目名だけを書き、値は書かない(`dip_mcp/logic.py:714-731`)。ただし住所らしい値の項目も「入力済み」になり、値は会話に残る。希望の保存とまとめの決まり(`ADDRESS_LIKE`)とずれたまま | 下の「住所の決まりを 1 つにする」 |
-| `docs/design/resume-draft-schema.md` と `resume_intake/schema.py:21` が「個人情報を dip に保存しない方針」と書く | 直っている。2 つのファイルはもう無い。決まりは LLD の 5.5 と `resume_draft/schema.py:25`(「本人記入欄。読み取っても、会話に出ても保存しない」)にあり、範囲を書いている | 何もしない。HLD の 6 章の書き直し(4 章)で、範囲の言い方をこのメモに合わせる |
+| 音声相談の途中で「すべて消す」をしても、その後の通話で保存した雇用区分と希望は事業者に残る | そのまま。消した部屋を見るのは `server.voice_result_in`(`line_runtime/server.py:902`)だけで、`ProviderMCP.set_search_track`、`save_user_preferences`(`voice_resume/provider.py:66-84`)は見ない。止まるのは `_record_outcome` だけ(`voice_resume/advisor.py:527-529`) | 下の「音声相談の途中で消したとき」 |
+| `resume_form` が住所らしい値を断らない | 半分直っている。task 181 から、事業者には答えた項目名だけを書き、値は書かない(`provider_mcp/logic.py:714-731`)。ただし住所らしい値の項目も「入力済み」になり、値は会話に残る。希望の保存とまとめの決まり(`ADDRESS_LIKE`)とずれたまま | 下の「住所の決まりを 1 つにする」 |
+| `docs/design/resume-draft-schema.md` と `resume_intake/schema.py:21` が「個人情報を事業者に保存しない方針」と書く | 直っている。2 つのファイルはもう無い。決まりは LLD の 5.5 と `resume_draft/schema.py:25`(「本人記入欄。読み取っても、会話に出ても保存しない」)にあり、範囲を書いている | 何もしない。HLD の 6 章の書き直し(4 章)で、範囲の言い方をこのメモに合わせる |
 
 #### 音声相談の途中で消したとき
 
 案は 3 つです。
 
-- 案 A: 音声ワーカーが dip の書き込み(`set_search_track`、`save_user_preferences`)に部屋の名前を付け、dip が `forgotten_voice_rooms` にある部屋の書き込みを断る
+- 案 A: 音声ワーカーが事業者の書き込み(`set_search_track`、`save_user_preferences`)に部屋の名前を付け、事業者が `forgotten_voice_rooms` にある部屋の書き込みを断る
 - 案 B: 「すべて消す」のときに、Web サーバーが LiveKit の API でその人の部屋を閉じ、通話を終わらせる
 - 案 C: 音声ワーカーが書き込みの前に毎回 Web サーバーに「消されたか」を聞く
 
 **推奨: 案 A。案 B は、本人に分かりやすくするために後で足してよい。**
 
-- 案 A は、書き込みと「消したか」の判定が dip の状態の同じロックの中で決まるので、間に合わない時間が無い
+- 案 A は、書き込みと「消したか」の判定が事業者の状態の同じロックの中で決まるので、間に合わない時間が無い
 - 案 B だけだと、部屋を閉じるまでの間の書き込みが残る。LiveKit の API に失敗したときも残る
 - 案 C は、問い合わせと書き込みの間に消されると残る。内部の口も 1 つ増える
 - 断られたら、アドバイザーは保存できなかったとだけ扱い、会話は続ける(今の保存の失敗と同じ)。チャットのツールは部屋を渡さないので、今のまま
 
 #### 住所の決まりを 1 つにする
 
-- `ADDRESS_LIKE` と `address_spans` を `dip_mcp/logic.py:794-819` から `resume_draft/pii.py` に移し、「個人情報らしい値か」を 1 つの関数にする(例 `personal_value(text) -> bool`)
+- `ADDRESS_LIKE` と `address_spans` を `provider_mcp/logic.py:794-819` から `resume_draft/pii.py` に移し、「個人情報らしい値か」を 1 つの関数にする(例 `personal_value(text) -> bool`)
 - 希望の保存(`_preference_error`)、まとめを直す(`profile.edit_summary`)、フォームの続き(`resume_form`)、雇用区分の根拠(`set_search_track`。今は電話とメールだけ伏せる)が、同じ関数を使う
 - `resume_form` で住所らしい値の項目は `rejected_pii` に入れ、「入力済み」にしない(LIFF 画面で入れてもらう)
 - HLD の 6 章の「個人情報の決まりは `resume_draft/pii.py` の 1 か所」が、住所についても正しくなる
@@ -446,7 +446,7 @@ LIFF の画面に出す最初の同意は、LINE の文言です。
 | HLD | 6 章に「同意」の節 | 3.6 の同意を取る場所 |
 | HLD | 7 章 配置 | 掃除の定期実行と、バックアップの保持を足す |
 | LLD | 3.1 Web サーバーの HTTP の口 | 同意、書き出しの口を足す |
-| LLD | 4.6 消す | 掃除の流れ、LINE の「データを消す」、音声相談の途中で消したとき(案 A)を書く。「消した後も…dip の状態に残ります(R7)」の段落を直す |
+| LLD | 4.6 消す | 掃除の流れ、LINE の「データを消す」、音声相談の途中で消したとき(案 A)を書く。「消した後も…事業者の状態に残ります(R7)」の段落を直す |
 | LLD | 4.11 LINE のトーク | 同意のクイックリプライ、「データを見る」「データを消す」のコマンド、`unfollow` の扱い |
 | LLD | 5 章の表と 5.1〜5.4 | 各ファイルの期間。5.1 に `last_seen_at`、`consents` を足す。5.2 に会話の掃除と VACUUM。5.3 に費用台帳の ID を外す決まり。5.4 は本番で書かないこと |
 | LLD | 7 章 外部の呼び出しと費用 | `store=False`、`mip_opt_out`、`record=False`。Deepgram の割引がなくなる分の費用 |
@@ -465,7 +465,7 @@ LIFF の画面に出す最初の同意は、LINE の文言です。
 | 2 | aica 個人情報: 外部サービスに残る量を減らす | OpenAI の `store=False`(2 ターン以上の会話で確かめる)、Deepgram の `mip_opt_out=true`、LiveKit の `record=False`、履歴書のファイル名を送らない。本番の STT は Deepgram に固定し、README の設定に書く |
 | 3 | aica 個人情報: 送る前に伏せる | トークの発言と調べものの問いの電話、メール、住所らしい所を伏せ、system prompt からユーザーIDを外す |
 | 4 | aica 個人情報: 住所の決まりを 1 か所にする | `ADDRESS_LIKE` を `resume_draft/pii.py` に移し、`resume_form` と雇用区分の根拠にも効かせる |
-| 5 | aica 個人情報: 音声相談の途中で消したら、その後の書き込みを断る | 音声ワーカーの dip の書き込みに部屋を付け、dip が消した部屋の書き込みを断る(3.8 の案 A) |
+| 5 | aica 個人情報: 音声相談の途中で消したら、その後の書き込みを断る | 音声ワーカーの事業者の書き込みに部屋を付け、事業者が消した部屋の書き込みを断る(3.8 の案 A) |
 | 6 | aica 個人情報: 音声相談のファイルを本番で書き出さない | `data/voice-resume/` への書き出しを設定で止め、既定を止めるにする |
 | 7 | aica 個人情報: 期間で消す | `last_seen_at` を記録し、会話 30 日、ユーザー 180 日、費用台帳の ID 90 日で消す掃除と VACUUM。掃除は Web プロセスの中で `user_lock` を取って行い(起動時、1 日 1 回)、CLI は `AICA_INTERNAL_KEY` で守った内部の口を呼ぶだけにする(3.3 の案 b)。期間で消すときは `forget_all` を使わず、持ち越す値ごとユーザーの行を外す。「すべて消す」で持ち越す行は、部屋の名前を 1 日、行を 180 日で外す。Cookie は 180 日にし、画面を開くたびに同じ ID で書き直して期限を延ばす(3.3 の注) |
 | 8 | aica 個人情報: 同意を取る | Web の最初、LINE の友だち追加、履歴書、音声の同意の画面と、版つきの同意の記録。文言と版は 11 で決めたものを使う |

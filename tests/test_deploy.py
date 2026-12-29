@@ -51,7 +51,7 @@ def test_the_image_and_the_blueprint_match_the_code():
         assert env[key] == {"key": key, "sync": False}  # 値はリポジトリに書かない
     # 音声ワーカーは aica-voice だけで動かし、このコンテナでは動かさない(消すと前の 1 が残るので、0 を書く)。
     # 待機のプロセスの数は、1 に戻したときのために残す。相談 1 件の上限は既定のまま
-    assert env["AICA_VOICE_WORKER"]["value"] == "0" and env["AICA_DIP_PORT"]["value"].isdigit()
+    assert env["AICA_VOICE_WORKER"]["value"] == "0" and env["AICA_PROVIDER_PORT"]["value"].isdigit()
     assert env["VOICE_RESUME_MAX_JOBS"]["value"] == "2" and "VOICE_RESUME_JOB_MEMORY_LIMIT_MB" not in env
     for key in VOICE_SECRETS:  # 鍵はこのサービスにだけ入れ、aica-voice はここから写す
         assert env[key] == {"key": key, "sync": False}
@@ -64,7 +64,7 @@ def test_the_image_and_the_blueprint_match_the_code():
 
 
 def test_the_voice_worker_is_a_service_of_its_own_that_reaches_the_web_service():
-    """音声ワーカー(aica-voice)は同じ image の別サービス。Web サービスの名前、dip のポート、共有鍵を写し、ディスクは持たない。"""
+    """音声ワーカー(aica-voice)は同じ image の別サービス。Web サービスの名前、事業者のポート、共有鍵を写し、ディスクは持たない。"""
     web, voice = yaml.safe_load((ROOT / "render.yaml").read_text(encoding="utf-8"))["services"]
     assert voice["numInstances"] == 2  # 1 台が LiveKit との接続を失っている間も、もう 1 台が新しい相談を受ける
     assert voice["type"] == "worker" and voice["runtime"] == "docker" and "disk" not in voice
@@ -74,7 +74,7 @@ def test_the_voice_worker_is_a_service_of_its_own_that_reaches_the_web_service()
     web_env = {e["key"] for e in web["envVars"]}
     copied = {k: e["fromService"] for k, e in env.items() if "fromService" in e}
     assert copied["AICA_WEB_HOSTPORT"] == {"name": web["name"], "type": "web", "property": "hostport"}
-    for key in ("AICA_DIP_PORT", "AICA_INTERNAL_KEY"):
+    for key in ("AICA_PROVIDER_PORT", "AICA_INTERNAL_KEY"):
         assert copied[key] == {"name": web["name"], "type": "web", "envVarKey": key} and key in web_env
     assert env["VOICE_RESUME_STT_PROVIDER"]["value"] == "deepgram"  # 本番の声は OpenAI に送らない
     assert env["AICA_VOICE_MODELS"]["value"] == "1" and "ARG AICA_VOICE_MODELS" in (ROOT / "Dockerfile").read_text()

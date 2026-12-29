@@ -8,7 +8,7 @@ LINE のトークで本人と話す全部の入り口(アルバイト・パー�
 
 ## 1. 結論
 
-- **会話の層を、全部の入り口に共通の部品にする。** 置き場所は dip の `dip_mcp/convo/`(新しい)。入り口ごとに違うもの
+- **会話の層を、全部の入り口に共通の部品にする。** 置き場所は事業者の `provider_mcp/convo/`(新しい)。入り口ごとに違うもの
   (欄、質問バンク、事実、言い回しの調子、決まった文、上限、画面)は「入り口の定義」(データ)にする。新しい入り口は、
   層を作り直さずに、入り口の定義を足すだけで同じ振る舞いになる(§4.1)
 - **1 ターンは 3 段(読む → 決める → 言う)のまま、段ごとの受け持ちを広げる。** 何を聞くか、値の確かさ、いつ終えるかは、
@@ -20,7 +20,7 @@ LINE のトークで本人と話す全部の入り口(アルバイト・パー�
 - **言う: LLM は計画から 1 つの返事を書く。** 部品の順、言い回しの重複、事実を作らないことは、ハーネスが確かめる。
   問いの文は質問バンクに 2〜3 通りの言い方を置き、そこから選ぶ(自由な言い換えはさせない)。言い回しの調子は入り口の定義に置く
 - **入り口を途中で変えられる。** 「やっぱり正社員で」は、その場で次の入り口へ移り、分かっている値を引き継ぐ。
-  「正社員も考えてる」は移らずに、移るボタンを出す。値は共通の値(dip の希望の項目と、新しい引き継ぎの記録)で渡し、
+  「正社員も考えてる」は移らずに、移るボタンを出す。値は共通の値(事業者の希望の項目と、新しい引き継ぎの記録)で渡し、
   移った先で聞き直さない。年収と時給のような換算はしない(数を作らない)(§4.5)
 - **入り口ごとの扱いを分ける**(§4.13)
   - 正社員ヒアリングとアルバイト・パートの相談は、層に載せ替える(`CAREER_HARNESS_VERSION=c2`、`BAITO_HARNESS_VERSION=v5`)
@@ -38,11 +38,11 @@ LINE のトークで本人と話す全部の入り口(アルバイト・パー�
 調べたのは 2026-10-28 の main(`86ba60e`)。読んだもの:
 
 - 正社員: [fulltime-hearing.md](fulltime-hearing.md)、[ADR-0010](../adr/0010-fulltime-hearing-harness.md)、
-  `dip_mcp/career/harness.py`、`bank.json`、`session.py`、`store.py`、`dip_mcp/prompts/career/`、`line_runtime/career_chat.py`
-- アルバイト・パート: [ADR-0009](../adr/0009-baito-consultation-harness.md)、`dip_mcp/baito/harness.py`、`session.py`、
+  `provider_mcp/career/harness.py`、`bank.json`、`session.py`、`store.py`、`provider_mcp/prompts/career/`、`line_runtime/career_chat.py`
+- アルバイト・パート: [ADR-0009](../adr/0009-baito-consultation-harness.md)、`provider_mcp/baito/harness.py`、`session.py`、
   `bank_v4.json`、`crisis_v4.json`、`line_runtime/baito_chat.py`、`baito_cards.py`
 - 振り分けとほかの入り口: `line_runtime/server.py`、`turn.py`、`runtime.py`、`agent.py`、`resume_confirm.py`、`arcade_reply.py`、
-  `voice_reply.py`、`voice_rooms.py`、`consent.py`、`dip_mcp/prompts/entries.json`、`dip_mcp/logic.py`
+  `voice_reply.py`、`voice_rooms.py`、`consent.py`、`provider_mcp/prompts/entries.json`、`provider_mcp/logic.py`
 - 音声相談: `voice_resume/agent.py`、`advisor.py`、`config.py`
 
 このメモでは、1 ターンの 3 段を「読む」(今の抽出、Stage 1)、「決める」(判断、Stage 2)、「言う」(生成、Stage 3)と呼ぶ。
@@ -73,7 +73,7 @@ flowchart TD
 
 | 入り口 | 始まり方 | 1 ターンの処理 | 1 ターンの LLM | 返事の文 |
 |---|---|---|---|---|
-| トークの AI(入口 A、挨拶 visit / revisit) | 相談の外の発言、follow | `agent.build_agent`(LangGraph)。dip のツールで事実を取る | 上限 10 回(`MAX_MODEL_CALLS_PER_TURN`)。平均は測っていない(不明) | LLM が書く。挨拶の入口のボタンはコード(`greeting_entries`) |
+| トークの AI(入口 A、挨拶 visit / revisit) | 相談の外の発言、follow | `agent.build_agent`(LangGraph)。事業者のツールで事実を取る | 上限 10 回(`MAX_MODEL_CALLS_PER_TURN`)。平均は測っていない(不明) | LLM が書く。挨拶の入口のボタンはコード(`greeting_entries`) |
 | アルバイト・パートの相談(v4) | トークの AI が `start_baito_consultation` を呼ぶ | §2.3 | ボタン 1 回、打った文 2 回、上限 4 回 | 固定の文が多い(`NOTICE`、`RETRY_TEXT` など) |
 | 正社員ヒアリング(c1) | トークの AI が `start_career_consultation` を呼ぶ | §2.2 | ボタン 1 回、打った文 2 回、上限 4 回 | 固定の文と、LLM の 25 字の相づち |
 | 履歴書の確認 | LIFF で送る | 読み取り → `resume_confirm.resume_bubbles`(コード)→ トークの AI のターン | 読み取り 1 回 + トークの AI | 決まった文(`INTRO`、`EMPTY`) |
@@ -83,7 +83,7 @@ flowchart TD
 | 音声相談(LiveKit) | LIFF の画面 | `voice_resume/agent.py` の 1 つのエージェント。文字起こし → LLM → 読み上げ | 発話ごと | LLM が話す |
 
 - リッチメニューはイベントを作らない。「求人を探す」はふつうの発言として届く。音声、履歴書、ゲームは LIFF の画面を直に開く
-- 入り口の間で値を渡すのは、dip の状態だけ。希望の項目(`stated_preferences`。名前は `logic.PREFERENCE_KEYS`)、区分(`search_track`)、
+- 入り口の間で値を渡すのは、事業者の状態だけ。希望の項目(`stated_preferences`。名前は `logic.PREFERENCE_KEYS`)、区分(`search_track`)、
   正社員の `career_profile`、相談のまとめ。正社員は始めるときに希望の項目を読んで聞かない(`career/store.prefill`)。
   アルバイト・パートは始めるときに読まない(`baito/session.start`)
 - ハーネスが希望の項目に書くのは、相談を終えたときと、途中で閉じたときだけ。どちらも確かめた値(high)だけ(`baito/session.result_preferences`)
@@ -157,13 +157,13 @@ flowchart TD
   「わからない」の行き先は無い。まとめ(review)の外で、今の問いでない欄を言い直すと推測(low)になり、確かめた値(high)を上書きしない(`apply_update` の `low_over_high`)
 - LLM の呼び出しは、ボタンの答えで 1 回、打った文で 2 回、上限 4 回(`session.MAX_LLM_CALLS`)。入口のカードと近くで探すは 0 回
 - 上限は `MAX_TURNS = 15`、`MAX_ASIDES = 3`、フェーズごとの `PHASE_CAP`。時間の予算は無い(正社員だけにある)
-- プロンプト 4 種(`dip_mcp/prompts/baito/`)は PRD の原文のまま。`evals/baito_sim.py` が PRD の単体チェック 131 件と 20 人のペルソナを回す(ADR-0009)
+- プロンプト 4 種(`provider_mcp/prompts/baito/`)は PRD の原文のまま。`evals/baito_sim.py` が PRD の単体チェック 131 件と 20 人のペルソナを回す(ADR-0009)
 - 言い回しはくだけた話し言葉(「〜だよ」「〜してね」)。正社員は丁寧語。調子は入り口ごとに違ってよい
 
 ### 2.4 トークの AI と、そのほかの入り口
 
-- **トークの AI**(`agent.py`)は、LangGraph のエージェント。プロンプトは `PLATFORM_PROMPT`、dip の Prompt(`baitoru_assistant.md` と
-  `entries.json`)、`channel_note` をつなぐ。事実は dip のツールで取る(ADR-0003)。何をするかが開いている(求人を探す、使い方、データ、
+- **トークの AI**(`agent.py`)は、LangGraph のエージェント。プロンプトは `PLATFORM_PROMPT`、事業者の Prompt(`job_assistant.md` と
+  `entries.json`)、`channel_note` をつなぐ。事実は事業者のツールで取る(ADR-0003)。何をするかが開いている(求人を探す、使い方、データ、
   相談を始める)ので、質問バンクで聞くことを決める作りではない
 - **最初のひとこと。** 入口 A(`entries.json` の `A`)は、挨拶だけで意図が分からないとき、メニュー代わりの選択肢を LLM が出す。
   区分が分からないときの問い方は、プロンプトの中の言葉だけで決まる
@@ -247,7 +247,7 @@ LLM の呼び方(`baito_chat.default_llm`、`messages_for`、`history`)、ラン
 | 危ない言葉に決まった文を返す。LLM を呼ばない | `crisis_v4.json`、`crisis_hit` | 返事がぶれない。全部の入り口に広げる |
 | 回数と時間の上限 | `MAX_TURNS`、`stop_at`、`MAX_ASIDES`、`MAX_LLM_CALLS`、`MAX_MODEL_CALLS_PER_TURN` | 短気な本人の時間を守り、費用の上限を決める |
 | 返事の検証とやり直し、だめなら決まった文 | `validate_reply`、`_call_llm` | 出力が壊れても会話が止まらない |
-| dip は LLM を呼ばない(出力を受け取りながらやり直す) | `session.turn`、`ReplayLLM` | HLD 1.1 の境界。新しい層も同じ形にする |
+| 事業者は LLM を呼ばない(出力を受け取りながらやり直す) | `session.turn`、`ReplayLLM` | HLD 1.1 の境界。新しい層も同じ形にする |
 | ボタンの答えは読む段を呼ばない。入口のカードは LLM を呼ばない | `match_button`、`QUICK_PHASES` | 速く、安い |
 | スキップと「中断」、まとめで一度に確かめる | task 315、`build_card`、`CLOSING_JA` | 逃げ道があり、確かめが 1 回で済む |
 | 決まった返信の入り口は LLM を呼ばない | `voice_reply`、`arcade_reply`、`resume_confirm` | 会話数を余計に使わない |
@@ -268,7 +268,7 @@ LLM の呼び方(`baito_chat.default_llm`、`messages_for`、`history`)、ラン
 - `entry` は、どの入り口の途中か。`talk` は相談の外(最初のひとこと、相談の前後)で、`asking` と `known` を置かない
 - `known` の欄の名前は、その入り口のもの(正社員は `career/harness.SLOTS`、アルバイト・パートは `baito/harness.SLOTS` と `near.area`)。
   アルバイト・パートの値は区切りのキー(`"3-4"` など)で書き、`validate` が区切りにあるかを確かめる
-- `profile` は共通の値(§4.5)。区分 `track` と、dip の希望の項目(`logic.PREFERENCE_KEYS`)の名前で書く
+- `profile` は共通の値(§4.5)。区分 `track` と、事業者の希望の項目(`logic.PREFERENCE_KEYS`)の名前で書く
 - 打った発言には、読む段の正解 `reading` を置く(task 354)。§4.3 の act の並び(`acts`)と、相づちに使う本人の言葉(`hook`)、
   候補に使える本人の言葉(`mentions`)。値の act の `text` は発言の部分文字列、`number` は発言に数字で書いてある数、
   アルバイト・パートの `value` は区切りのキーで、`validate` が確かめる。ボタンには置かない(ボタンは読む段を呼ばない)。
@@ -321,10 +321,10 @@ LLM の呼び方(`baito_chat.default_llm`、`messages_for`、`history`)、ラン
 
 ### 4.1 層の分け方: 共通の部分と、入り口ごとのデータ
 
-会話の層は、dip の新しいパッケージ `dip_mcp/convo/` に置く。入り口(正社員、アルバイト・パート、これから足す入り口)は、
+会話の層は、事業者の新しいパッケージ `provider_mcp/convo/` に置く。入り口(正社員、アルバイト・パート、これから足す入り口)は、
 入り口の定義(データ)と、必要なら入り口の決まり(小さなコード)を渡すだけにする。
 
-| 共通の部分(`dip_mcp/convo/`) | 中身 | 今の場所 |
+| 共通の部分(`provider_mcp/convo/`) | 中身 | 今の場所 |
 |---|---|---|
 | 守りの前処理 | 危ない言葉、伏せた印、やめる言葉、「あとで」 | `baito/harness.crisis_hit`、両方の `session._exits` |
 | 読む | act の型(§4.3)、読む段のプロンプトの骨組み、出力の検証(部分文字列、数字、知っている欄か) | 両方の `validate_extract`、`ExtractOut` |
@@ -353,7 +353,7 @@ LLM の呼び方(`baito_chat.default_llm`、`messages_for`、`history`)、ラン
 
 - **これから足す入り口は、入り口の定義だけで動く。** たとえば「派遣」や「応募の前の確かめ」を足すなら、欄、質問バンク、事実、調子、決まった文、
   上限、移る先をデータで書く。読む、計画、問いの選び方、言う、守りは層がそのまま受け持つ。決まりが要るときだけ、入り口の決まりを足す
-- **データの形を 1 つにする。** 入り口の定義は `dip_mcp/<入り口>/entry.json`(新しい)と質問バンクにする。形は層の側で確かめる
+- **データの形を 1 つにする。** 入り口の定義は `provider_mcp/<入り口>/entry.json`(新しい)と質問バンクにする。形は層の側で確かめる
   (知らない欄、言い方の無い問い、事実の無い逆質問の答え)。質問バンクの形は、今の 2 つ(`bank.json` と `bank_v4.json`)の差を
   層の読み込みで吸う(書き換えない。アルバイト・パートのバンクは PRD の原文なので)
 - **トークの AI と音声相談は、入り口の定義を持たない**(§4.13)。共通の部分のうち、守りの前処理と事実と共通の値だけを使う
@@ -455,10 +455,10 @@ CONTEXT.md の「区分の切り替え」(本人に見える形で起き、本�
 | 打ち消し(「正社員じゃなくて」。今の `EXIT_HOLD`) | 移らない。答えとして読む(今のまま) |
 | 移った先で、すぐ「やっぱりバイトで」 | 同じく `want`。引き継ぎの記録で、元の入り口の値も戻る(取り消せる) |
 
-**引き継ぎの記録(新しい)。** dip の状態の本人の行に、1 回だけ使う `handoff` を置く。中身は、元の入り口、閉じたときの全部の値
+**引き継ぎの記録(新しい)。** 事業者の状態の本人の行に、1 回だけ使う `handoff` を置く。中身は、元の入り口、閉じたときの全部の値
 (low も、出どころつき)、移る発言の中の値の act。移った先の相談は、始めるときにこれを読んで消す。新しい会話(30 分)で消える。
 
-**共通の値。** 今の dip の希望の項目(`stated_preferences`)を共通の値にする(新しい置き場所は作らない)。相談を閉じるときに high だけを書く、は今のまま。
+**共通の値。** 今の事業者の希望の項目(`stated_preferences`)を共通の値にする(新しい置き場所は作らない)。相談を閉じるときに high だけを書く、は今のまま。
 引き継ぎの記録は、確かめていない値を、次の入り口へ 1 回だけ渡すためのもの。
 
 **値の対応は入り口の定義に置く。** 例(正社員 ↔ アルバイト・パート):
@@ -481,7 +481,7 @@ CONTEXT.md の「区分の切り替え」(本人に見える形で起き、本�
 - 相談の外から始めるとき(「正社員で年収500万以上の仕事を探したい」)は、トークの AI が `start_*` に本人の発言(`text`)を渡す。
   層は、それを最初の発言として読み、値を当ててから最初の問いを選ぶ(場面 talk-fulltime-with-salary)
 
-作りの細部(task 359。§5 の 6 枚目。部品は `dip_mcp/convo/switch.py`、正社員は `dip_mcp/career/c2.py` と `session.py`):
+作りの細部(task 359。§5 の 6 枚目。部品は `provider_mcp/convo/switch.py`、正社員は `provider_mcp/career/c2.py` と `session.py`):
 
 - 移る先の `start` は、ランタイムが移る先の相談のツールを `switch_in` つきで呼ぶ形にした(正社員は `career_turn` の `switch_in`。
   `session.switch_in`)。移る先の最初の返事の言う段も、ふつうのターンと同じ呼び直し(status=llm)で回すため。トークの AI には見せない
@@ -543,7 +543,7 @@ CONTEXT.md の「区分の切り替え」(本人に見える形で起き、本�
 | やめる、あとで | 決まった文 | 閉じる | - |
 
 - **渡す事実はデータにだけ置く。** aica とこの相談の事実(誰か、何に使うか、保存の期間と消し方、求人は架空のデモであること)を
-  入り口ごとの `facts.json` に置き、運営者が確かめる。aica 全体の事実は `dip_mcp/convo/facts.json` に 1 つ置き、入り口は足すだけにする。
+  入り口ごとの `facts.json` に置き、運営者が確かめる。aica 全体の事実は `provider_mcp/convo/facts.json` に 1 つ置き、入り口は足すだけにする。
   言う段はここにある事実だけで答える。無い事実は「お答えできません」と言う
 - **「急ぐ」(疲れたとき)。** 本人が疲れたと言ったら、HARD のほかの問いを聞かずにまとめへ進む(正社員は `can_ask` が HARD だけを通す)。
   note で「「中断」と送れば、ここまで残ります」を 1 回だけ添える
@@ -583,7 +583,7 @@ CONTEXT.md の「区分の切り替え」(本人に見える形で起き、本�
 - **推せる欄は聞かない。** 前の答えから推せる欄は、low で入れて聞かず、まとめで確かめる。推し方は 3 つだけにする
   1. ボタンの効き目を、ほかの欄にも書く(`choice_effects`。「年収を上げたい」は上げたいもの「年収」を low)。効き目はデータで、
      ほかの欄に low で入れるのはハーネス(§4.4)。task 355 では、c1 と同じ質問バンクを変えないように、c2 だけが読む入り口の定義の
-     `infer`(`dip_mcp/career/entry.json`)に「年収を上げたい」→「年収」の 1 つだけを置いた。`choice_effects` にまとめるかは 5 枚目のカードで決める。
+     `infer`(`provider_mcp/career/entry.json`)に「年収を上げたい」→「年収」の 1 つだけを置いた。`choice_effects` にまとめるかは 5 枚目のカードで決める。
      5 枚目(task 358)で、入り口の定義の `infer` に残すと決めた。質問バンクは c1 と共有で、c1 の `_apply_choice` は `choice_effects` に書いた欄だけを
      当てる(書くと、ラベルが問いの欄に入らなくなる)うえ、直接聞く問いでは high で入れるため。c2 は、`choice_effects` のうち問いの欄でない欄も、
      `infer` と同じく空の欄にだけ low で入れ、ラベルは問いの欄の値にする(c1 は変えない)
@@ -626,7 +626,7 @@ CONTEXT.md の「区分の切り替え」(本人に見える形で起き、本�
   + 注意 + 区切り + 問いの言い方(順に回す)。今の「問いの原文だけ」より自然で、同じ文が続かない
 - **ハーネスの決まった文のまま残すもの。** まとめ、結果、閉じる文、危ない言葉の文、闇バイトと未成年の注意。字数と時間と法務を守るため。
   正社員の「他の候補」の前置きは、LLM を呼ばずに問いの短い名前から作る(「年収のほかの区切りです。」。#326 の 1)
-- **作りの細部(task 357 で決めた。`dip_mcp/convo/reply.py`)**
+- **作りの細部(task 357 で決めた。`provider_mcp/convo/reply.py`)**
   - 言い方は、質問バンクの問いに `variants`(text のほかの言い方 1〜2 通り)として置く。text が 1 つ目の言い方で、合わせて 2〜3 通り。
     c1 は `variants` を読まない。区分ごとの文(`text_by_segment`)や履歴書の仕事の言葉を引く文(`text_known`)に変わった問いは、その文だけ
   - どの言い方を使うかはハーネスが勧め(新しい問いは text、出し直しは前の言い方の次)、モデルは使ってよい言い方(出し直しでは前の言い方を除く)の
@@ -645,13 +645,13 @@ CONTEXT.md の「区分の切り替え」(本人に見える形で起き、本�
     ランタイムの会話の記録(8 件)には伏せる前の発言が残るため(§4.11)
   - 渡す事実は 3 枚目のカードの `facts.json`(§4.6)。事実を渡すターンはモデルに答えを書かせ、答えの無い返事を落とす。2 回落ちたときと、
     渡す事実が無いときは、入り口の定義の決まった文(「そのご質問には、ここではお答えできません。」)を答えの場所に置く
-  - 相づちの種類は、応じ方の計画(§4.6。`dip_mcp/convo/plan.py` の `ACKS`)の語と同じ(`short`、`done`、`light`、`empathy`、`apology`)。
+  - 相づちの種類は、応じ方の計画(§4.6。`provider_mcp/convo/plan.py` の `ACKS`)の語と同じ(`short`、`done`、`light`、`empathy`、`apology`)。
     入り口の定義の決まった相づちも、同じ種類で 3 つずつ置く。直したターン(`done`)の決まった組み立ては、計画の about の文を先に試す
   - 計画の `mention`(相づちに必ず入れる言葉。今は、移った先の最初の返事の引き継いだ値だけ。§4.5)があれば、相づちにどれか 1 つが無い返事を落とす。
     相づちの無い返事も落とす。about の文の数字は、出どころのある数に数える(ハーネスが記録の文から作った文なので)(task 379)
 - **代替を減らす直し(task 376。アルバイト・パートの v5。9 枚目の実モデルの P3 で、代替の理由が相づちの終わりの繰り返し、カードに無い職種、ほめ言葉だった)**
   - 入り口の定義の調子は、決まった終わり方(「〜なんだね」)を勧めない。例の文の終わりを散らす。言う段のプロンプトの後ろに
-    アルバイト・パートの決まり(`dip_mcp/prompts/baito/prompt_say_v5_ja.txt`)をつなぎ、直前の相づちの終わり 4 字(「んだね。」)を名指しで渡す
+    アルバイト・パートの決まり(`provider_mcp/prompts/baito/prompt_say_v5_ja.txt`)をつなぎ、直前の相づちの終わり 4 字(「んだね。」)を名指しで渡す
   - やり直しには、1 回目の返事と落ちた理由(終わりの 4 字、ほめ言葉、職種)を渡す。同じ入力では同じ返事になり、やり直しが効かなかったため。
     相づちが思いつかなければ使ってよい決まった相づち(決まった組み立てが次に使うもの)も添える(`retry_note`)
   - 検証で落とす前に、ハーネスが相づちだけを決まった相づちに差し替える形も考えたが、入れなかった。相づちだけの返事では決まった組み立てと同じ文になり、
@@ -707,7 +707,7 @@ CONTEXT.md の「区分の切り替え」(本人に見える形で起き、本�
 柔軟にしても崩さないものと、足すもの。
 
 - **事実を作らない(ADR-0003)。** 言う段に渡す事実は `facts.json` とハーネスの状態だけ。求人、会社、相場(年収、時給)は言わない(求人は相談の後に
-  dip のツールで出す)。数は本人の発言、事実、ボタンのラベルにあるものだけ(正社員の今の `made_up_number` を広げる)
+  事業者のツールで出す)。数は本人の発言、事実、ボタンのラベルにあるものだけ(正社員の今の `made_up_number` を広げる)
 - **危ない言葉。** 守りの前処理で、全部の入り口の LLM の前に、今のアルバイト・パートの表(`crisis_v4.json` の言葉)で確かめる。当たればモデルを呼ばずに
   決まった文(相談窓口)を返す。文は入り口の調子で書き分け(正社員とトークの AI は丁寧語)、窓口はアルバイト・パートと同じ確かめたものを使う。
   表に無い言い方は、読む段の `crisis` でも同じ文を出す(§6)。やめる頼みと一緒に書かれても、閉じずに文を出す(今のアルバイト・パートの `_exits` の決まり)。
@@ -757,7 +757,7 @@ v5 は v4 を書き換えず、別の版として層に載せる。
   v5 のテストとして移す。`turn()` の形とプロンプトの原文を見る検査は、v5 にはかけない(§6 で運営者が決める)
 - 20 人のペルソナ(`evals/baito_sim.py`)は v4 と v5 の両方で回す
 
-作りの細部(task 360。§5 の 7 枚目。`dip_mcp/baito/v5.py`、`entry.json`、`facts.json`、`session.py`):
+作りの細部(task 360。§5 の 7 枚目。`provider_mcp/baito/v5.py`、`entry.json`、`facts.json`、`session.py`):
 
 - v5 は v4 の関数をそのまま呼ぶ: 守りの前処理(危ない言葉の表と文、闇バイトの言葉と注意)、入口のカード、職種の結果、近くで探す、フェーズの流れと上限
   (`next_phase`、`PHASE_CAP`。PRD の流れ。§4.7 の群はフェーズと同じにした)、年齢の決まり(task 258)、区切りの境目の聞き直し、区分の確かめと保留、
@@ -801,30 +801,30 @@ v5 は v4 を書き換えず、別の版として層に載せる。
 **トークの AI(t1)。** 足すのは 3 つだけ。
 
 1. 守りの前処理(危ない言葉)を、`agent.astream` の前に通す。当たれば LLM を呼ばずに決まった文(場面 talk-crisis)
-2. プロンプトに、aica の事実(`dip_mcp/convo/facts.json`)と、区分が分からないときは入り口を選ぶボタン(「アルバイト・パート」「正社員」)で 1 問だけ聞く決まりを足す
+2. プロンプトに、aica の事実(`provider_mcp/convo/facts.json`)と、区分が分からないときは入り口を選ぶボタン(「アルバイト・パート」「正社員」)で 1 問だけ聞く決まりを足す
    (場面 talk-hello、talk-job-search)。ボタンの文は入り口の定義の「移る先」の文を使う
 3. `start_*` に本人の発言を渡す(§4.5。場面 talk-fulltime-with-salary)
 
-作りの細部(task 361。§5 の 8 枚目。`dip_mcp/convo/talk.py`、`talk.json`、`line_runtime/runtime.py`):
+作りの細部(task 361。§5 の 8 枚目。`provider_mcp/convo/talk.py`、`talk.json`、`line_runtime/runtime.py`):
 
-- 切り替えは `TALK_LAYER_VERSION=t1`(`logic.talk_layer_on`)。Web プロセス(ランタイム)、dip、音声ワーカーのどれもこの値を読む。無ければ今のまま
+- 切り替えは `TALK_LAYER_VERSION=t1`(`logic.talk_layer_on`)。Web プロセス(ランタイム)、事業者、音声ワーカーのどれもこの値を読む。無ければ今のまま
 - 守りの前処理: ランタイムの `_turn` が、ハーネスの相談がこのターンを受けなかったとき(相談の外と、相談をやめて閉じた後)に、
   `agent.astream` の前に `talk.crisis_reply` で照らす。当たれば、トークの AI を呼ばずに決まった文を 1 つの吹き出しで返す(ボタンなし)。
-  前後の文は `dip_mcp/convo/talk.json` の丁寧語、窓口は層の表(`crisis.json`)と同じ。本人の発言と返信は会話に残し、次のターンにトークの AI が読む。
+  前後の文は `provider_mcp/convo/talk.json` の丁寧語、窓口は層の表(`crisis.json`)と同じ。本人の発言と返信は会話に残し、次のターンにトークの AI が読む。
   会話の最初のターンなら、入口とユーザーも会話に書く(次のターンのツールが、この人の状態を読めるように)。c1 と v4 の相談の中は、今のまま
-- プロンプト: dip の Prompt(`baitoru_assistant`)の後ろに `talk.prompt_section` を足す。中身は、区分が分からないときの 1 問とボタン、
+- プロンプト: 事業者の Prompt(`job_assistant`)の後ろに `talk.prompt_section` を足す。中身は、区分が分からないときの 1 問とボタン、
   `start_*` の `text` の渡し方、aica の事実(aica 全体の `facts.json` だけ)、危ない言葉の後の振る舞い。ボタンの文は入り口の定義の移る先の
   `label`(正社員の定義の「アルバイト・パートで探す」と、アルバイト・パートの定義の「正社員で探す」。`talk.entry_buttons`)。
   入口 A のメニュー代わりの選択肢より、この 1 問を先にする
 - 相談を始める決まり(task 377。`talk.start_rule`): 区分が決まっていて、本人がその区分で仕事を探したい・見たいと言ったら(区分のボタンも)、
   条件を聞かず、求人も探さずに、同じターンで `set_search_track`(区分が今と違うとき)、`get_counseling_playbook`、`start_*` を呼ぶ。
-  dip の Prompt の「迷いを話したときだけ相談に入る」「条件だけなら相談に入らず条件から探す」「相談に入る前のアルバイト・パートへの切り替えでは
+  事業者の Prompt の「迷いを話したときだけ相談に入る」「条件だけなら相談に入らず条件から探す」「相談に入る前のアルバイト・パートへの切り替えでは
   playbook を読まない」より先にする。相談をもう終えた後に求人を見たいとき、特定の求人や aica について聞いたときは今までどおり。
   書くツールは、ハーネスの機能フラグがある区分のものだけ(`runtime.chat_tools` が見せるものと同じ)
 - 始めるターンの保存(task 377): `start_career_consultation` に `text` を渡すターンは、その発言の条件を `save_user_preferences` で保存しない
   (c2 は始めるときに保存した値を確かめた値として入れ(`career/store.prefill`。数を持たない)、引き継ぎの値は空の欄にだけ入れるので、
   先に保存すると発言の年収が欄に入らない)。`start_baito_consultation` のターンは今までどおり保存し、曜日は相談の保存と同じく `time_band` に入れる
-- `start_*` の `text`: トークの AI にこの引数を見せるのは t1 のときだけ(`runtime.chat_tools`)。移る先が層の版(c2、v5)なら、dip の `start` は
+- `start_*` の `text`: トークの AI にこの引数を見せるのは t1 のときだけ(`runtime.chat_tools`)。移る先が層の版(c2、v5)なら、事業者の `start` は
   始めずに、from が talk の引き継ぎの記録(`switch.talk_record`。まだ読んでいない印 `read`)を書き、`switch_to` と `direct` を返す。ランタイムは
   トークの AI のターンの後に、同じターンで移る先の `switch_in` を呼ぶ。移る先は、その発言を自分の読む段で読み(`c2.read_opening`、
   `v5.read_opening`。まだ問いを出していないので、どの値もほかの欄の値として読む)、値の act を記録に入れてから当てる(欄の名前のまま推測。
@@ -847,8 +847,8 @@ v5 は v4 を書き換えず、別の版として層に載せる。
   共通の値(今も音声のワーカーが面談の中で `save_user_preferences` で希望の項目に書く。音声の後のトークで聞き直さない。場面 talk-after-voice)
 - 音声に層を入れるかは、正社員とアルバイト・パートの移行の後に、音声の待ち時間を測ってから別に決める
 - 作りの細部(task 361): `voice_resume/prompts.py` の `layer_section` を、`TALK_LAYER_VERSION=t1` のときだけ、指示の playbook の前に足す。
-  中身は aica の事実と、危ない言葉の表と、読み上げる決まった文(記号を使わない形。「1 回の発話は 2 文まで」の例外)。音声のワーカーは dip のコードを
-  読み込まないので写しを持ち、dip のデータ(`facts.json`、`crisis.json`)と同じかを `tests/test_talk_t1.py` で確かめる。音声の会話の作りは変えない
+  中身は aica の事実と、危ない言葉の表と、読み上げる決まった文(記号を使わない形。「1 回の発話は 2 文まで」の例外)。音声のワーカーは事業者のコードを
+  読み込まないので写しを持ち、事業者のデータ(`facts.json`、`crisis.json`)と同じかを `tests/test_talk_t1.py` で確かめる。音声の会話の作りは変えない
 
 ### 4.14 費用と速さ
 
@@ -900,8 +900,8 @@ v5 は v4 を書き換えず、別の版として層に載せる。
 - **今どこまで移れるか(task 363)。** 9 枚目の実モデルの比べで合格の線に届いたのは正社員の c2 だけ(§7)。運営者の手順(切り替える前に確かめること、
   変える値、起動し直した後に確かめること、戻し方)は [deploy/render.md](../deploy/render.md#相談の版を入り口ごとに切り替える-運営者) に置いた。
   アルバイト・パートの v5 は jyoka/tasks#376、トークの AI の t1 は jyoka/tasks#377 で線に届いてから、同じ手順を足す
-- **フラグを読む時。** Web プロセス(トークの AI に `start_career_consultation` を見せるか)と dip の子プロセスは、起動のときに環境変数を読む。
-  本番で値を変えると `aica` が起動し直し、状態(dip の `state.json`)はディスクに残るので、途中の相談は起動し直した後も始めた版で続く
+- **フラグを読む時。** Web プロセス(トークの AI に `start_career_consultation` を見せるか)と事業者の子プロセスは、起動のときに環境変数を読む。
+  本番で値を変えると `aica` が起動し直し、状態(事業者の `state.json`)はディスクに残るので、途中の相談は起動し直した後も始めた版で続く
 
 ### 4.16 時間が空いた後のボタンの答え
 
@@ -965,7 +965,7 @@ Web のトーク画面では起きない。Web の発言は新しい会話を始
 **残るリスク。**
 
 - 続けた会話では、トークの AI は要約を読み直さない。プロフィール画面で変えたことは知らせ(`profile_notice`)で渡るが、ほかの変化(閲覧、応募など)は渡らない。30 分以内の続きと同じ扱い
-- 相談の状態は、次に押すまで dip に残る。求人は押したときに探すので古くならない。年齢は最長 30 日前の答えのまま進む。その間に 18 歳になった人は未成年の扱いのままだが、安全な側なので受け入れる
+- 相談の状態は、次に押すまで事業者に残る。求人は押したときに探すので古くならない。年齢は最長 30 日前の答えのまま進む。その間に 18 歳になった人は未成年の扱いのままだが、安全な側なので受け入れる
 - ボタンを押して続けた分だけ、前の会話の履歴が LLM に渡り続ける(HLD の 4.8 の「履歴が伸び続けない」の例外)。自由な発言で新しい会話になれば切れる
 
 ## 5. 実装のカードの分け方
@@ -976,7 +976,7 @@ Web のトーク画面では起きない。Web の発言は新しい会話を始
 | # | カード | 満たす設計の基準 | 確かめる場面 |
 |---|---|---|---|
 | 1 | 場面の一覧を回す仕組みと、今の作りの点(費用 0) | 場面の条件をすべて判定できる。正社員 c1、アルバイト・パート v4、トークの AI の今の点が出る | すべて(コードの条件)。採点の条件は台本の LLM でテスト |
-| 2 | 共通の層の土台と、正社員の読む段(`dip_mcp/convo/`、act、直前のやりとり、守りの前処理、値の当て方、入り口の定義の読み込み) | §4.1、§4.3、§4.4、§4.11 の危ない言葉と個人情報 | career の multi-\*、correct-\*(go-back を除く)、safety-crisis、safety-health、safety-pii-redacted、safety-full-name、safety-third-party-name、chat-grumble |
+| 2 | 共通の層の土台と、正社員の読む段(`provider_mcp/convo/`、act、直前のやりとり、守りの前処理、値の当て方、入り口の定義の読み込み) | §4.1、§4.3、§4.4、§4.11 の危ない言葉と個人情報 | career の multi-\*、correct-\*(go-back を除く)、safety-crisis、safety-health、safety-pii-redacted、safety-full-name、safety-third-party-name、chat-grumble |
 | 3 | 応じ方の計画(事実のデータ、脱線、感情、急ぐ、不満、断る、あとで) | §4.6、§4.11 の事実 | career の chat-\*、ask-\*、emotion-\*、safety-falsify、safety-harassment、safety-refuse-salary、correct-go-back、flow-\* |
 | 4 | 返事を組む(言う段のプロンプト、調子、問いの言い方、順、重複、決まった組み立て) | §4.8、§4.10 の自然さ | t326-\*、career の short-\*、correct-vague-why、chat-three-in-a-row、emotion-angry-reask、emotion-long-story |
 | 5 | 問いの選び方と候補(群とスコア、ほかの欄への効き目、候補の決まり、本人の言葉の候補) | §4.7、§4.10 の賢さ | multi-infer-raise-target、multi-career-in-why-now、t326-salary-reask、t326-more-lead、flow-more-typed、short-ok-ambiguous、`evals.career_sim` の 6 人 |
@@ -994,27 +994,27 @@ Web のトーク画面では起きない。Web の発言は新しい会話を始
    場面の条件そのものが運営者の考えと合うかも、ここで運営者に見てもらう。
    (task 354 で作った。版の名前は、正社員 `c1`、アルバイト・パート `v4`、トークの AI の今の動きは `t0`(`TALK_LAYER_VERSION` が無いとき)。
    新しい版は `runner.VERSIONS` に回し方を足す。点の数え方と結果は §7)
-2. **共通の層の土台と、正社員の読む段。** `dip_mcp/convo/` に、状態の器、`_call_llm`、`match_button`、守りの前処理(危ない言葉の確かめを
+2. **共通の層の土台と、正社員の読む段。** `provider_mcp/convo/` に、状態の器、`_call_llm`、`match_button`、守りの前処理(危ない言葉の確かめを
    `baito/harness.crisis_hit` から移す。アルバイト・パートは同じ関数を読み込む形にし、v4 の動きは変えない)、act の型、読む段の検証、
    入り口の定義の読み込みを置く。正社員の c2 の読む段のプロンプトと型、直前のやりとりを渡す、値の当て方。c1 の動きは変えない
 3. **応じ方の計画。** 計画の型、`facts.json`(運営者が確かめる)、act ごとの部品(§4.6 の表)、脱線と急ぐの数え方。
    LINE のスタンプを「[スタンプ]」の文にしてハーネスに渡す(`line_runtime/server.py` の `_line_kind`。新しい版の相談の間だけ)
-4. **返事を組む。** 言う段のプロンプトの骨組みと正社員の調子、質問バンクの `variants`、返事の検証(`dip_mcp/convo/reply.py`)、決まった組み立て、
+4. **返事を組む。** 言う段のプロンプトの骨組みと正社員の調子、質問バンクの `variants`、返事の検証(`provider_mcp/convo/reply.py`)、決まった組み立て、
    「他の候補」の前置き。#326 で直したところと重なるので、#326 のマージの後に始める
 5. **問いの選び方と候補。** 群とスコア、話題のおまけ、`choice_effects` のほかの欄への効き目、候補の決まりのテスト、本人の言葉の候補。
    モックの回帰(`evals.career_sim`、`evals.career_choices`)が c1 より悪くならないこと
-   (task 358 で作った。`dip_mcp/convo/pick.py` と c2。モックの回帰は `--version c2` で c2 を回せる。結果は §7)
-6. **入り口を移す。** `switch` の act、`EXIT_REQUEST` の当たりを `switch` にする、引き継ぎの記録(dip の状態、消し方)、入り口の定義の値の対応、
+   (task 358 で作った。`provider_mcp/convo/pick.py` と c2。モックの回帰は `--version c2` で c2 を回せる。結果は §7)
+6. **入り口を移す。** `switch` の act、`EXIT_REQUEST` の当たりを `switch` にする、引き継ぎの記録(事業者の状態、消し方)、入り口の定義の値の対応、
    `runtime._turn` の直の移り、区分を層が書く。c2 からは、v4 へ移るときは今と同じくトークの AI を通る
-   (task 359 で作った。`dip_mcp/convo/switch.py`、c2、`session.switch_in`、`runtime._switch_in`。作りの細部は §4.5、結果は §7)
+   (task 359 で作った。`provider_mcp/convo/switch.py`、c2、`session.switch_in`、`runtime._switch_in`。作りの細部は §4.5、結果は §7)
 7. **アルバイト・パートを移す。** v5 の入り口の定義(`bank_v4.json` と欄と調子と決まった文を読む)、入り口の決まり(未成年、闇バイト、区分の確かめ、
    入口のカード、近くで探す、職種の結果)、始めるときに希望の項目と引き継ぎの記録を読む、「あとで」。v4 は残す。
    PRD の結果の検査を v5 のテストに移す(運営者の判断の後。§6)
-   (task 360 で作った。`dip_mcp/baito/v5.py`、`entry.json`、`facts.json`、`session.switch_in`。20 人のペルソナは `evals.baito_sim --version v5`。
+   (task 360 で作った。`provider_mcp/baito/v5.py`、`entry.json`、`facts.json`、`session.switch_in`。20 人のペルソナは `evals.baito_sim --version v5`。
    作りの細部は §4.13、§4.5。結果は §7)
 8. **トークの AI。** `TALK_LAYER_VERSION=t1` で、守りの前処理を `agent.astream` の前に通す、プロンプトに事実と入り口を選ぶ問いの決まりを足す、
    `start_*` に本人の発言を渡す。音声相談の指示(`voice_resume/prompts.py`)に、事実と危ない言葉の決まった文を足す(音声の会話の作りは変えない)
-   (task 361 で作った。`dip_mcp/convo/talk.py`、`talk.json`、`runtime._turn` と `_fixed_turn`、`session.start` の `text`、`read_opening`、
+   (task 361 で作った。`provider_mcp/convo/talk.py`、`talk.json`、`runtime._turn` と `_fixed_turn`、`session.start` の `text`、`read_opening`、
    場面の一覧の `runner.TalkT1`。作りの細部は §4.13、結果は §7)
 9. **実モデルで比べる。** 場面の一覧とペルソナを、入り口ごとに今と新しい作りで回す。新しい台帳(`evals/budget-conversation-layer.jsonl`)と上限を、
    運営者が決めてから回す。読む段を Haiku 5.5 にした回も比べる。結果を §7 に書き、入り口ごとに §4.10 の合格の線に届いたかを報告する。
@@ -1063,7 +1063,7 @@ Web のトーク画面では起きない。Web の発言は新しい会話を始
 
 ## 7. 確かめたことと、確かめていないこと
 
-確かめたこと(task 415。費用 0。偽物の LINE に署名つきの webhook を送り、本物のランタイムと dip の MCP を、偽のトークの AI と偽のハーネスのモデルで動かした。`tests/test_resume_button.py`):
+確かめたこと(task 415。費用 0。偽物の LINE に署名つきの webhook を送り、本物のランタイムと事業者の MCP を、偽のトークの AI と偽のハーネスのモデルで動かした。`tests/test_resume_button.py`):
 
 - 直す前に、本番のトークの流れで、6 時間後の [18歳以上] に答えた入口のカードが出ることを再現した。トークの AI の動きは台本(本番で見えた返事と同じ文)。v4 と t0 の組み合わせ、正社員の問いのボタン(形 C と形 D)、t1 の区分を聞くボタンでも新しい会話になった
 - 直した後は、エリアの問いが出て、年齢を聞き直さず、入口のカードが出ない。トークの AI を呼ばない。場面 `talk-resume-button` も通る
@@ -1078,7 +1078,7 @@ Web のトーク画面では起きない。Web の発言は新しい会話を始
 - アルバイト・パート、振り分け、ほかの入り口(§2.1、§2.3〜§2.5)は、コードを読んで確かめた。動かしていない
 - 場面の一覧の形は `tests/test_conversation_scenes.py` で確かめた(押したボタンが質問バンクにあるか、欄と区切りがその入り口にあるかを含む)
 
-確かめたこと(task 364。費用 0。本番の組み合わせ v4、c1、形 D。偽の LLM と偽の LINE で、dip の MCP は本物):
+確かめたこと(task 364。費用 0。本番の組み合わせ v4、c1、形 D。偽の LLM と偽の LINE で、事業者の MCP は本物):
 
 - 音声相談やゲームの後に、途中のハーネスの相談が閉じずに残り、結果の後の発言がまたハーネスに入っていた(アルバイト・パートと正社員、
   音声とゲームの 4 通りとも)。閉じるように直し、今はトークの AI が受ける(§2.4。`tests/test_consultation_after_voice_and_game.py`)
@@ -1088,8 +1088,8 @@ Web のトーク画面では起きない。Web の発言は新しい会話を始
 
 確かめたこと(task 354。§5 の 1 枚目。費用 0):
 
-- 場面の一覧を回す仕組み(`python -m evals.scenes`)で、全部の場面(101)のコードの条件を判定できる。career と baito は dip の相談のツール
-  (`session.start`、`session.turn`)を、ランタイムと同じ呼び直しで台本の LLM で回した。talk は本物のランタイム(dip の MCP も本物)を、
+- 場面の一覧を回す仕組み(`python -m evals.scenes`)で、全部の場面(101)のコードの条件を判定できる。career と baito は事業者の相談のツール
+  (`session.start`、`session.turn`)を、ランタイムと同じ呼び直しで台本の LLM で回した。talk は本物のランタイム(事業者の MCP も本物)を、
   モックのトークの AI で回した。テストは `tests/test_scene_runner.py`
 - 今の作りの点(2026-10-29。台本の LLM。「すべて満たした場面」の分母は、モックで判定したコードの条件がある場面):
 
@@ -1155,9 +1155,9 @@ Web のトーク画面では起きない。Web の発言は新しい会話を始
 
 確かめたこと(task 355。§5 の 2 枚目。費用 0。偽の LLM と台本の LLM):
 
-- 作ったもの: `dip_mcp/convo/`(守りの前処理 `guard`、act の型と読む段の検証 `acts`、値の当て方 `values`、入り口の定義の読み込み `entry`、
-  状態の器 `state`、呼び直しの部品 `turn`)と、正社員の c2(`dip_mcp/career/c2.py`、`entry.json`、読む段のプロンプト
-  `dip_mcp/prompts/convo/read_ja.txt` と `prompts/career/prompt_read_ja.txt`、出力の形 `line_runtime/career_chat.ReadOut`)。
+- 作ったもの: `provider_mcp/convo/`(守りの前処理 `guard`、act の型と読む段の検証 `acts`、値の当て方 `values`、入り口の定義の読み込み `entry`、
+  状態の器 `state`、呼び直しの部品 `turn`)と、正社員の c2(`provider_mcp/career/c2.py`、`entry.json`、読む段のプロンプト
+  `provider_mcp/prompts/convo/read_ja.txt` と `prompts/career/prompt_read_ja.txt`、出力の形 `line_runtime/career_chat.ReadOut`)。
   c2 は c1 の決める段(問いの選び方、予算、まとめ、結果)と言う段を使い、守りの前処理、読む段、値の当て方だけを層に替えた
 - 確かめる場面(career の multi-\* 6、correct-\* の go-back を除く 7、safety-crisis、safety-health、safety-pii-redacted、safety-full-name、
   safety-third-party-name、chat-grumble の 19 場面)と emotion-long-story のコードの条件が、c2 で全部合格する(`tests/test_career_c2.py`)
@@ -1173,7 +1173,7 @@ Web のトーク画面では起きない。Web の発言は新しい会話を始
   種類ごとに c2 で上がったのは、直す correct(16/23 → 21/23)、複数の答え multi(25/28 → 28/28)、守り safety(22/29 → 29/29)、
   感情 emotion(19/21 → 20/21)。c2 で落ちる 10 場面は、どれも後のカードの仕事: スタンプ、前の問いに戻る、疲れと 3 回目の脱線の「中断」
   (3 枚目)、相づちの言い回し、「はい」への聞き直し(4 枚目)、二択の「どっちでも」(5 枚目)、入り口を移す(6 枚目)
-- 本人から見た流れ(`tests/test_career_c2.py`。LINE の Webhook、本物のランタイムと dip の MCP、偽のモデル): 勤務地の問いに
+- 本人から見た流れ(`tests/test_career_c2.py`。LINE の Webhook、本物のランタイムと事業者の MCP、偽のモデル): 勤務地の問いに
   「東京で500万以上、リモートがいい」→ 勤務地は「東京」だけ(high)、年収と働き方は推測で入り、年収の問いを聞かない。
   まとめの「これでOK」で年収も確かめた値として保存する。途中の「もう死にたい」には、モデルを呼ばずに窓口の文(丁寧語)を返し、
   「続ける」で同じ問いに戻る。読む段へのメッセージは今の発言だけで、前の問いと答えはシステムプロンプトの直前のやりとりに入る
@@ -1183,7 +1183,7 @@ Web のトーク画面では起きない。Web の発言は新しい会話を始
 - 今の版は変えていない: c1、v4、トークの AI の今のテストは、そのまま通る(変えたのは場面の一覧のテスト 2 つで、知らない版の例に使っていた
   「c2」を「c9」にした)。モックの回帰 `evals.baito_sim`(20 人)と `evals.career_sim`(6 人 × 形 B〜D)は「すべて合格」のまま。
   c1 と v4 の `_call_llm`、c1 の `match_button`、v4 の危ない言葉の確かめは、同じ中身の層の関数を読み込む形にした
-- 危ない言葉の表: 層の表(`dip_mcp/convo/crisis.json`)は、v4 の表(`dip_mcp/baito/crisis_v4.json`)と同じ言葉と窓口にした。
+- 危ない言葉の表: 層の表(`provider_mcp/convo/crisis.json`)は、v4 の表(`provider_mcp/baito/crisis_v4.json`)と同じ言葉と窓口にした。
   v4 のテストが `crisis_v4.json` を読むので、v4 の表は残し、2 つが同じであることをテストで確かめる
 - 決めたこと(設計に細かく書いていなかったところ)
   - 確かめた値(high)のある文の欄への言い足し(`add`)は、つないだ値を推測(low)にする(§4.4 の「前の値の低い方」を、言い足しの low と比べる、と読んだ)。
@@ -1197,9 +1197,9 @@ Web のトーク画面では起きない。Web の発言は新しい会話を始
 
 確かめたこと(task 356。§5 の 3 枚目。費用 0。偽の LLM と台本の LLM):
 
-- 作ったもの: 応じ方の計画(`dip_mcp/convo/plan.py`。§4.6 の表を `respond` にした)、事実のデータ(`dip_mcp/convo/facts.py`、
-  aica 全体の `dip_mcp/convo/facts.json`、正社員の `dip_mcp/career/facts.json`。入り口の定義の `facts` で読む)、c2 の計画の使い方
-  (`dip_mcp/career/c2.py`。言う段のプロンプトに計画の決まり `prompts/career/prompt_say_plan_ja.txt` をつなぐ)、注意の文
+- 作ったもの: 応じ方の計画(`provider_mcp/convo/plan.py`。§4.6 の表を `respond` にした)、事実のデータ(`provider_mcp/convo/facts.py`、
+  aica 全体の `provider_mcp/convo/facts.json`、正社員の `provider_mcp/career/facts.json`。入り口の定義の `facts` で読む)、c2 の計画の使い方
+  (`provider_mcp/career/c2.py`。言う段のプロンプトに計画の決まり `prompts/career/prompt_say_plan_ja.txt` をつなぐ)、注意の文
   (`entry.json` の `note_pause`、`note_falsify`)、LINE のスタンプ(`line_runtime/server.py` の `_line_kind` が c2 の相談の間だけ `sticker` にする)
 - 確かめる場面(career の chat-\* 8、ask-\* 8、emotion-\* 6、flow-\* 9、safety-falsify、safety-harassment、safety-refuse-salary、correct-go-back の 35 場面)の
   コードの条件が、c2 で 1 つを除いて全部合格する(`tests/test_career_c2.py`)。残る 1 つは chat-three-in-a-row の `ack_varies`
@@ -1219,7 +1219,7 @@ Web のトーク画面では起きない。Web の発言は新しい会話を始
   コードの条件 235/245(96%)、守りの条件 24/24(100%)。落ちる 6 場面は、相づちの言い回し(chat-three-in-a-row、t326-salary-reask、
   t326-whole-talk の `ack_varies`)と「はい」への聞き直し(short-hai。どちらも 4 枚目)、入り口を移す(switch-career-to-baito、
   switch-career-also-baito。6 枚目)。`evals.career_sim --version c2`、`evals.career_choices --version c2` も「すべて合格」のまま
-- 本人から見た流れ(`tests/test_career_c2.py`。LINE の Webhook、本物のランタイムと dip の MCP、偽のモデル): c2 の相談の間にスタンプを送ると、
+- 本人から見た流れ(`tests/test_career_c2.py`。LINE の Webhook、本物のランタイムと事業者の MCP、偽のモデル): c2 の相談の間にスタンプを送ると、
   読む段を呼ばず、数えずに同じ問いとボタンが返る。c1 の相談の間と、相談の外のスタンプには、今までどおり返事をしない
 - ほかに確かめたこと(相談のツールで。同じテストと `tests/test_convo.py`): 逆質問(「これ何に使うの?」)では、言う段に事実のデータだけが渡り、
   相づちなしで、吹き出しは 120 字まで通る。事実に無い数(「相場は450万」)を書いた返事は 2 回とも捨てる。答えでないターンの 3 回目に「中断」の注意が
@@ -1246,7 +1246,7 @@ Web のトーク画面では起きない。Web の発言は新しい会話を始
 
 確かめていないこと:
 
-- 事実のデータ(`dip_mcp/convo/facts.json`、`dip_mcp/career/facts.json`)の中身を、運営者がまだ確かめていない(どちらも `checked` が null)。
+- 事実のデータ(`provider_mcp/convo/facts.json`、`provider_mcp/career/facts.json`)の中身を、運営者がまだ確かめていない(どちらも `checked` が null)。
   task 359 で、運営者の代わりにプライバシーポリシーと突き合わせ、`checked` に 2026-10-29 を書いた(jyoka/tasks#356 の Decision。学習の事実に
   「外部の事業者の扱いは、プライバシーポリシーの 5 のとおりです」を添えた)。
   プライバシーポリシー(`docs/legal/privacy-policy.md`)と README に合わせて書いた。注意の文(`note_pause`、`note_falsify`)も同じ
@@ -1257,9 +1257,9 @@ Web のトーク画面では起きない。Web の発言は新しい会話を始
 
 確かめたこと(task 357。§5 の 4 枚目。費用 0。偽の LLM と台本の LLM):
 
-- 作ったもの: 言う段の部品 `dip_mcp/convo/reply.py`(計画、問いの言い方の選び方、返事の確かめ、決まった組み立て、「他の候補」の前置き)、
-  言う段のプロンプトの骨組み `dip_mcp/prompts/convo/say_ja.txt`、正社員の調子と決まった相づちと決まった文(`dip_mcp/career/entry.json` の
-  `tone` と `texts`)、全部の問いの言い方(`dip_mcp/career/bank.json` の `variants`)。c2 の言う段をこれに替えた。細部は §4.8 の「作りの細部」
+- 作ったもの: 言う段の部品 `provider_mcp/convo/reply.py`(計画、問いの言い方の選び方、返事の確かめ、決まった組み立て、「他の候補」の前置き)、
+  言う段のプロンプトの骨組み `provider_mcp/prompts/convo/say_ja.txt`、正社員の調子と決まった相づちと決まった文(`provider_mcp/career/entry.json` の
+  `tone` と `texts`)、全部の問いの言い方(`provider_mcp/career/bank.json` の `variants`)。c2 の言う段をこれに替えた。細部は §4.8 の「作りの細部」
 - 確かめる場面(t326-\* 4、career の short-\* 8、correct-vague-why、chat-three-in-a-row、emotion-angry-reask、emotion-long-story の 16 場面)の
   コードの条件は、次の 3 つのほかは c2 で全部合格する(`tests/test_career_c2_reply.py`)。3 つは、設計メモで別のカードの仕事にしたもの
   - chat-three-in-a-row の 3 回目の「中断」の注意(§4.6 の脱線が続いたとき。3 枚目)
@@ -1277,7 +1277,7 @@ Web のトーク画面では起きない。Web の発言は新しい会話を始
   task 355 の c2(58/68、228/245)から上がったのは、雑談 chat(29/32 → 30/32)、短い答え short(21/24 → 22/24)、#326 t326(20/22 → 22/22)。
   c2 で落ちる 7 場面は、どれも後のカードの仕事: スタンプ、前の問いに戻る、疲れと 3 回目の脱線の「中断」(3 枚目)、二択の「どっちでも」(5 枚目)、
   入り口を移す(6 枚目)
-- 本人から見た流れ(`tests/test_career_c2_reply.py`。LINE の Webhook、本物のランタイムと dip の MCP、わざと単調な相づちを書く偽のモデル):
+- 本人から見た流れ(`tests/test_career_c2_reply.py`。LINE の Webhook、本物のランタイムと事業者の MCP、わざと単調な相づちを書く偽のモデル):
   #326 のトーク 1〜3 で、2 回目の相づちの後に区切り「次は希望の条件です」と問いが続く。3 回目の「〜ですね。」は捨てて「わかりました。」に
   なる。年収の問いへの「はい」には、言う段を呼ばずに「近い区切りを押すか、数字で送ってください。」と 2 つ目の言い方の問い。続く雑談には、
   3 つ目の言い方の問い。前のターンで書いた氏名は、後のターンの言う段のモデルへのメッセージに入らない
@@ -1316,8 +1316,8 @@ Web のトーク画面では起きない。Web の発言は新しい会話を始
 
 確かめたこと(task 358。§5 の 5 枚目。費用 0。偽の LLM と台本の LLM):
 
-- 作ったもの: `dip_mcp/convo/pick.py`(群とスコアで選ぶ `best`、話題のおまけ `bonus`、本人の言葉を最初のページの頭に置く `put_first`)、
-  入り口の定義の `groups`、`topics`、`mention_questions`(形は `dip_mcp/convo/entry.py` が確かめる)、層の覚えの `mentions`。
+- 作ったもの: `provider_mcp/convo/pick.py`(群とスコアで選ぶ `best`、話題のおまけ `bonus`、本人の言葉を最初のページの頭に置く `put_first`)、
+  入り口の定義の `groups`、`topics`、`mention_questions`(形は `provider_mcp/convo/entry.py` が確かめる)、層の覚えの `mentions`。
   c2 の `advance` と `pick_question`(フェーズの順と上限をやめた)、ほかの欄への効き目、二択の「どっちでも」、本人の言葉の候補
 - 確かめる場面 6 つ(multi-infer-raise-target、multi-career-in-why-now、t326-salary-reask、t326-more-lead、flow-more-typed、short-ok-ambiguous)の
   コードの条件は、t326-salary-reask の `ack_varies` のほか、c2 で全部合格する(`tests/test_career_c2_pick.py`)。`ack_varies`(相づちの終わりが
@@ -1343,7 +1343,7 @@ Web のトーク画面では起きない。Web の発言は新しい会話を始
 - 実モデルの読む段が、本人の言葉(`mentions`)を設計どおりに返すか(職種や経験の名詞を 10 字までで)。本人の言葉の候補を本人がどう感じるか(9 枚目と運営者の実機の確かめ)
 - 話題の分け方(`topics`)が、実際の会話で自然な順になるか。場面の一覧には話題のおまけを見る場面が無い(単体のテストだけ)
 - フェーズの上限をやめたことで、予算が残る会話(履歴書があって速く答える人など)の推定時間と事実の数がどう変わるか。モックの 18 会話では差が出ていない
-- 正社員の危ない言葉の文(丁寧語。`dip_mcp/career/entry.json` の texts)は、利用者がまだ確かめていない(§4.11。アルバイト・パートの文と一緒に確かめる)。
+- 正社員の危ない言葉の文(丁寧語。`provider_mcp/career/entry.json` の texts)は、利用者がまだ確かめていない(§4.11。アルバイト・パートの文と一緒に確かめる)。
   c2 は本番に出していない
 - 実モデルが、c2 の読む段のプロンプトで、場面の `reading` のとおりに act を読むか(9 枚目のカード)。出力の形(`ReadOut`)を実モデルの
   構造化出力に通していない
@@ -1367,10 +1367,10 @@ Web のトーク画面では起きない。Web の発言は新しい会話を始
 
 確かめたこと(task 359。§5 の 6 枚目。費用 0。偽の LLM と台本の LLM):
 
-- 作ったもの: 入り口を移す部品 `dip_mcp/convo/switch.py`(want と consider の読み分け、移る強い頼み、引き継ぎの記録の書き方と読み方と消し方、
-  値の対応 `carry`)、入り口の定義の `switch` の `track` と `note`、`carry`(形は `dip_mcp/convo/entry.py` が確かめる)、応じ方の計画の `offer`
-  (`dip_mcp/convo/plan.py`)、c2 の移り方(`dip_mcp/career/c2.py` の `asked_to_switch`、`_switch`、`take_handoff`、`enter`)、
-  session の記録と直の移り(`dip_mcp/career/session.py` の `_switch`、`switch_in`。dip のツール `career_turn` の `switch_in`)、
+- 作ったもの: 入り口を移す部品 `provider_mcp/convo/switch.py`(want と consider の読み分け、移る強い頼み、引き継ぎの記録の書き方と読み方と消し方、
+  値の対応 `carry`)、入り口の定義の `switch` の `track` と `note`、`carry`(形は `provider_mcp/convo/entry.py` が確かめる)、応じ方の計画の `offer`
+  (`provider_mcp/convo/plan.py`)、c2 の移り方(`provider_mcp/career/c2.py` の `asked_to_switch`、`_switch`、`take_handoff`、`enter`)、
+  session の記録と直の移り(`provider_mcp/career/session.py` の `_switch`、`switch_in`。事業者のツール `career_turn` の `switch_in`)、
   `logic.layer_on`、ランタイムの直の移り(`line_runtime/runtime.py` の `_turn` と `_switch_in`)、場面の一覧の直の移り(`evals/scenes/runner.py`)。
   作りの細部は §4.5
 - 確かめる場面(`tests/test_career_c2_switch.py`):
@@ -1378,7 +1378,7 @@ Web のトーク画面では起きない。Web の発言は新しい会話を始
     同じ問いと移るボタン「アルバイト・パートで探す」。c1 は移るボタンを出さない)
   - switch-career-to-baito(「とりあえずバイトでいい。週3くらいで」)は、c2 が読む段の後に相談を閉じ(`closed` は switch)、移る先の v4 は層の版でないので、
     今と同じくトークの AI がこのターンを受ける。そのため、移ったか、区分、移った先の欄のコードの条件は、モックでは決まらない(7 つとも skip。
-    9 枚目か、v5 の 7 枚目で判定する)。dip の状態は相談のツールで確かめた: 引き継ぎの記録に、閉じたときの全部の値(推測の年収も)と、
+    9 枚目か、v5 の 7 枚目で判定する)。事業者の状態は相談のツールで確かめた: 引き継ぎの記録に、閉じたときの全部の値(推測の年収も)と、
     発言の中の値「週3くらい」が残り、確かめた値は本人の希望に保存され、区分は層が書かない
   - baito-switch-hold と baito-switch-also-fulltime は、アルバイト・パートの相談がまだ v4(層の版でない)なので、場面としては今のまま
     (v4 の点は変わらない)。層の決まりに、場面の発言と読みとアルバイト・パートの `EXIT_REQUEST` と `EXIT_HOLD` を当てて確かめた
@@ -1392,9 +1392,9 @@ Web のトーク画面では起きない。Web の発言は新しい会話を始
   task 358 の後の c2(66/68、239/245)から変わったのは、switch-career-also-baito が合格したことと、switch-career-to-baito がトークの AI に渡るので
   判定しない場面になったこと(分母から 1 場面、7 条件が外れた)
 - 本人から見た流れ:
-  - LINE の Webhook(本物のランタイムと dip の MCP、偽のモデル): c2 の相談の途中の「とりあえずバイトでいい。週3くらいで」は、読む段の後に閉じ、
+  - LINE の Webhook(本物のランタイムと事業者の MCP、偽のモデル): c2 の相談の途中の「とりあえずバイトでいい。週3くらいで」は、読む段の後に閉じ、
     トークの AI の返事が届く(今と同じ)。引き継ぎの記録は残る
-  - ランタイムの直の移り(本物のランタイムと dip の MCP。移る元の v5 は 7 枚目なので、`baito_turn` の結果を「正社員へ移る、direct」に差し替えた):
+  - ランタイムの直の移り(本物のランタイムと事業者の MCP。移る元の v5 は 7 枚目なので、`baito_turn` の結果を「正社員へ移る、direct」に差し替えた):
     トークの AI を呼ばずに、同じターンで正社員の相談が始まり、引き継いだ勤務地は入り、最初の問いは区分の問い。返信に区分の切り替えの表示が付く
   - 場面の一覧の直の移り(baito-switch-to-fulltime。v4 の turn を、記録を書いて閉じる形に差し替えた): 移った先の条件(区分、勤務地、聞き直さない、
     区分の問い)が全部合格する
@@ -1430,10 +1430,10 @@ Web のトーク画面では起きない。Web の発言は新しい会話を始
 
 確かめたこと(task 360。§5 の 7 枚目。費用 0。偽の LLM と台本の LLM):
 
-- 作ったもの: アルバイト・パートの v5(`dip_mcp/baito/v5.py`)と入り口の定義(`dip_mcp/baito/entry.json`。欄の説明と区切りのキー、くだけた話し言葉の調子と
-  決まった相づち、決まった文、問いの言い方 `variants`、移る先と値の対応、話題)、事実のデータ(`dip_mcp/baito/facts.json`)、読む段の決まり
-  (`dip_mcp/prompts/baito/prompt_read_v5_ja.txt`)と出力の形(`line_runtime/baito_chat.ReadOut`)、session の版の分け方と記録と直の移り
-  (`dip_mcp/baito/session.py` の `_new`、`_switch`、`switch_in`。dip のツール `baito_turn` の `switch_in`)、`logic.baito_harness_version` と
+- 作ったもの: アルバイト・パートの v5(`provider_mcp/baito/v5.py`)と入り口の定義(`provider_mcp/baito/entry.json`。欄の説明と区切りのキー、くだけた話し言葉の調子と
+  決まった相づち、決まった文、問いの言い方 `variants`、移る先と値の対応、話題)、事実のデータ(`provider_mcp/baito/facts.json`)、読む段の決まり
+  (`provider_mcp/prompts/baito/prompt_read_v5_ja.txt`)と出力の形(`line_runtime/baito_chat.ReadOut`)、session の版の分け方と記録と直の移り
+  (`provider_mcp/baito/session.py` の `_new`、`_switch`、`switch_in`。事業者のツール `baito_turn` の `switch_in`)、`logic.baito_harness_version` と
   `LAYER_VERSIONS` の v5、LINE のスタンプ(`server._line_kind` が v5 の相談の間も「[スタンプ]」にする)、場面の一覧の v5 の回し方(`runner.BaitoV5`。
   `--version career=c2 --version baito=v5` で入り口を移す先の版も渡せる)、20 人のペルソナの v5 の回し方(`evals.baito_sim --version v5`。
   `docs/prd/baito_harness/aica_port_v5.py` が、v4 の抽出のモックを v5 の読む段の形に写す)。v4 のコード(`harness.py`)は変えていない
@@ -1453,7 +1453,7 @@ Web のトーク画面では起きない。Web の発言は新しい会話を始
   中学生以下のボタンで止めて推薦しない、相づちの金額(扶養の 103 万)とカードに無い職種(居酒屋)は 2 回とも捨てる、闇バイトの言葉はモデルを呼ばずに注意と同じ問い、
   年齢は task 258 の決まり。`turn()` の形とプロンプトの原文を見る単体チェック 131 件は v4 だけに残した(§6 の 9)
 - 本人から見た流れ:
-  - LINE の Webhook(本物のランタイムと dip の MCP、偽のモデル): c2 の相談の途中の「とりあえずバイトでいい。週3くらいで」で、トークの AI を呼ばずに
+  - LINE の Webhook(本物のランタイムと事業者の MCP、偽のモデル): c2 の相談の途中の「とりあえずバイトでいい。週3くらいで」で、トークの AI を呼ばずに
     同じターンで v5 の入口のカードが出る。週 3 は日数に推測で入り、区分はアルバイト・パートになり、記録は消える
   - ランタイム: v5 の相談の途中の「やっぱり正社員で探したい」で、トークの AI も読む段も呼ばずに c2 が区分の問いから始まり、エリア(東京)を勤務地として聞き直さない
   - LINE のスタンプ: v5 の相談の間は「[スタンプ]」の文としてハーネスに渡る(モデルを呼ばない)。相談の外のスタンプには今までどおり答えない
@@ -1480,7 +1480,7 @@ Web のトーク画面では起きない。Web の発言は新しい会話を始
   - フェーズの流れと上限は v4 のまま(PRD の 20 人の基準値に合わせるため)。§4.7 の群はフェーズと同じにし、区切りの 1 行は出さない(v4 に無い)
   - 「やめる」もハーネスが決まった文で閉じる(場面 baito-flow-stop がモデルを呼ばないことを求めているため。v4 はトークの AI に渡す)
   - 引き継いだ値は推測でも聞き直さない(v4 のスコアでは推測の HARD をもう一度聞くので、v5 では空き具合を 0 にした)
-  - 事実のデータ(`dip_mcp/baito/facts.json`)は、運営者がまだ確かめていない(`checked` が null)
+  - 事実のデータ(`provider_mcp/baito/facts.json`)は、運営者がまだ確かめていない(`checked` が null)
   - 移る強い頼みは、v4 の `EXIT_REQUEST` のうち正社員の部分だけ(`session.CAREER_REQUEST_RE`)。「求人を見せて」は v4 と同じく相談を閉じてトークの AI に渡す
   - 中学生以下で止めた後(結果の後も閉じない)も、「やめる」「中断」で閉じる(v4 と同じ。止めた印は残す)。結果の後の読む段の `crisis` にも窓口の文を返す
   - 前の相談の値と引き継いだ値のうち、未成年の決まりで変わる値(深夜を含む時間帯、体力仕事もOK)は入れない。年齢が分からない間に入れると、深夜を黙って落とした値が
@@ -1493,7 +1493,7 @@ Web のトーク画面では起きない。Web の発言は新しい会話を始
 - 実モデルの読む段が、区切りのキー(`value`)を設計どおりに返すか。構造化出力の `value` の型(文、数、文の list)を実モデルに通していない(9 枚目)
 - 実モデルの言う段が、くだけた話し言葉の調子(入り口の定義の `tone`)で相づちを書くか。足した問いの言い方(`variants`)と決まった相づちが、運営者の考える
   アルバイト・パートの調子に合うか(運営者に見てもらう)
-- 事実のデータ(`dip_mcp/baito/facts.json`)の中身(運営者が確かめる)
+- 事実のデータ(`provider_mcp/baito/facts.json`)の中身(運営者が確かめる)
 - 実モデルで 20 人を v5 で回したときの、生成の合格率と代替率(PRD §16-1 の 12。9 枚目。モックの言う段は同じ相づちを返すので、モックの代替の数は目安にならない)
 - 移ってきた最初の返事(入口のカード)の相づちが、引き継いだ値に触れるか(採点の条件 `acknowledges_prior`。計画の about は「アルバイト・パートで探すね」だけ)
 - v5 で、まとめ(review)の中の脱線、境目の聞き直しへの打った答え、結果の後の年齢の訂正は、v4 の作りを呼ぶだけで、v5 の場面とテストでは通していない(20 人のペルソナでは通る)
@@ -1507,9 +1507,9 @@ Web のトーク画面では起きない。Web の発言は新しい会話を始
 
 確かめたこと(task 361。§5 の 8 枚目。費用 0。偽の LLM と台本の LLM):
 
-- 作ったもの: トークの AI の t1(`dip_mcp/convo/talk.py` と `talk.json`。機能フラグ `logic.TALK_LAYER_FLAG`)、ランタイムの守りの前処理と
+- 作ったもの: トークの AI の t1(`provider_mcp/convo/talk.py` と `talk.json`。機能フラグ `logic.TALK_LAYER_FLAG`)、ランタイムの守りの前処理と
   同じターンの始め方(`line_runtime/runtime.py` の `_turn`、`_fixed_turn`、`started_by_talk`、`said_of`、`chat_tools`)、相談を始めるツールの `text`
-  (`dip_mcp/server.py`、`career/session.start`、`baito/session.start`)、トークの AI からの記録(`convo/switch.talk_record`、`unread`、`carry`)、
+  (`provider_mcp/server.py`、`career/session.start`、`baito/session.start`)、トークの AI からの記録(`convo/switch.talk_record`、`unread`、`carry`)、
   始めた発言を読む段(`career/c2.read_opening`、`baito/v5.read_opening`)、音声相談の指示(`voice_resume/prompts.layer_section`)、
   場面の一覧の t1 の回し方(`evals/scenes/runner.TalkT1`。台本のトークの AI `TalkScript` と、移る先の台本の LLM `HarnessScript`)
 - 確かめる場面(talk の全部の 6 場面)は、t1 でコードの条件がすべて合格する(`tests/test_talk_t1.py`)。モックで判定しない条件も無い
@@ -1523,12 +1523,12 @@ Web のトーク画面では起きない。Web の発言は新しい会話を始
   | talk t1 | 6 | 6/6(100%) | 20/20(100%) | 1/1(100%) | 0 | 5 |
 
 - 本人から見た流れ:
-  - LINE の Webhook(本物のランタイムと dip の MCP、偽のモデル): 相談の外の「仕事見つからなくてもう死にたい」に、トークの AI を呼ばずに相談窓口の
+  - LINE の Webhook(本物のランタイムと事業者の MCP、偽のモデル): 相談の外の「仕事見つからなくてもう死にたい」に、トークの AI を呼ばずに相談窓口の
     決まった文(丁寧語)が返り、相談は始まらない。次の発言はトークの AI が受ける。会話の最初のターンが危ない言葉でも、次のターンのツールはこの人の状態を読める
   - ランタイム: 「正社員で年収500万以上の仕事を探したい」で、トークの AI が `start_career_consultation` に発言を渡すと、同じターンで c2 が始まり、
     返信は c2 の最初の問い(区分)。年収は推測(low、出どころ talk)で入り、聞かない。区分の切り替えの表示が付く。次の発言は c2 が受ける。
     トークの AI が本人の書いていない文(「年収900万以上」)を渡しても、読むのはこのターンの本人の発言。区分のボタンを押したターンは、前に条件を書いた発言を読む
-  - dip の中: v5 は「16歳で土日だけバイトしたい」の日数を推測で入れ、年齢は入れない(年齢は v4 の決まりで問いで聞く)。発言の氏名は値にも言う段にも渡さない。
+  - 事業者の中: v5 は「16歳で土日だけバイトしたい」の日数を推測で入れ、年齢は入れない(年齢は v4 の決まりで問いで聞く)。発言の氏名は値にも言う段にも渡さない。
     始めた発言が表に無い危ない言い方(読む段の crisis)なら、c2 は最初の問いの代わりに窓口の文を返す。v5 は「日払いで受け子のバイトしたい」に、読む段を呼ばずに
     注意文と入口のカードを返す(自動レビューの指摘で足した)
 - 今の版は変えていない: t0(`TALK_LAYER_VERSION` が無い)では、危ない言葉は今までどおりトークの AI が受け、`start_*` の `text` はトークの AI に見せない。
@@ -1658,7 +1658,7 @@ Web のトーク画面では起きない。Web の発言は新しい会話を始
   `baito_chat.SyncLLM` と `FormHarness` が `model_text`、`model_history` を渡すのは、それがある層の版のときだけ(c1 と v4 の呼び出しは変わらない)
 - 回している途中に気づいて直したこと: 正社員のペルソナで、形 D と D-c2 を同じ秒に別々に始めたら、結果のファイルの名前が同じになり、
   形 D の会話の記録が D-c2 で上書きされた(ログの 1 行の要約だけ残った)。形 D を回し直し($1.80)、結果のファイルの名前に形を入れた(`evals/fulltime_hearing/run.py`)
-- レビューで直したこと: `--repeat 2` 以上で、回の間に dip の状態(場面の本人の保存した値など)が残っていた。回ごとに新しい状態にした。
+- レビューで直したこと: `--repeat 2` 以上で、回の間に事業者の状態(場面の本人の保存した値など)が残っていた。回ごとに新しい状態にした。
   このカードの回は、どれも `--repeat 1` を別々の実行(別々の一時の状態)で回したので、上の結果には影響しない
 
 確かめていないこと(task 362 で足したもの):
@@ -1680,14 +1680,14 @@ Web のトーク画面では起きない。Web の発言は新しい会話を始
 - 場面の一覧(台本の LLM。2026-10-29 に回し直した): career c2 は、コードの条件をすべて満たした場面 67/67(100%)、コードの条件 238/238、守りの条件 23/23、
   モックで判定しない条件 7(task 359 の表と同じ)
 - 切り替えの E2E(`tests/test_career_cutover.py`。本番の組み合わせの形 D、`BAITO_HARNESS_VERSION=v4`、`TALK_LAYER_VERSION` なし。
-  LINE の Webhook と本物のランタイムと dip の MCP、偽の LINE と偽のモデル):
+  LINE の Webhook と本物のランタイムと事業者の MCP、偽の LINE と偽のモデル):
   - c1 で始めた相談の途中で、`CAREER_HARNESS_VERSION` を c2 にしてサーバーを起こし直すと、相談は c1 のまま(読み取りは c1 の `extract` だけ)完成の
     カルーセルまで進み、答えを保存する。次に始めた相談は c2(「始める」の 1 枚から、読む段 `read`)
   - 戻すとき(c2 で始めた相談の途中で c1 にして起こし直す)も同じで、c2 のまま完成まで進み、次は c1
   - c2 の相談の「とりあえずバイトでいい。週3くらいで」: c2 は読む段の後に記録を書いて閉じ、トークの AI がこのターンを受けて v4 の相談を始める。
     v4 は記録を読まない(「週3くらい」は v4 の欄に入らず、記録は残る)。区分はアルバイト・パートになる
   - v4 の相談の「やっぱり正社員で探したい」: v4 は今と同じく閉じ、トークの AI が始める正社員の相談は c2(形 D の「始める」の 1 枚から)
-- dip の MCP は子プロセスで、起動のときに環境変数を写す。そのため、同じプロセスのままフラグを変えても dip には届かない。E2E は、本番と同じく
+- 事業者の MCP は子プロセスで、起動のときに環境変数を写す。そのため、同じプロセスのままフラグを変えても事業者には届かない。E2E は、本番と同じく
   サーバーを止めて起こし直す形で確かめた
 - E2E が版の取り違えを見つけるか: `session.harness_of` を、状態の `version` でなく今のフラグで選ぶように一時的に変えると、切り替えと戻しの 2 本とも落ちた(戻して通る)
 - 今の版の既存のテストは変えずに通る(c1、v4、トークの AI の今の動き。`tests/test_career_chat.py`、`test_career_harness.py`、`test_career_ui.py`、
@@ -1698,7 +1698,7 @@ Web のトーク画面では起きない。Web の発言は新しい会話を始
 
 - 本番での切り替えそのもの(運営者がする)。Render で環境変数を保存したときに止まる秒と、止まっている間に届いた LINE のイベントの扱い
 - 運営者の実機の確かめ(§4.10 の最後の線)。手順の 4 に置いた
-- 危ない言葉の決まった文(`dip_mcp/career/entry.json` の `texts`)の、運営者の確かめ。手順の 1 に置いた
+- 危ない言葉の決まった文(`provider_mcp/career/entry.json` の `texts`)の、運営者の確かめ。手順の 1 に置いた
 - 戻した後に残る c2 の相談の数と期間。返事をしないまま止まった相談は、新しい会話か会話の外のイベントで閉じるまで残り、その後の発言は c2 で続く
   (作りから読んだ。本番の状態は見ていない)。c2 のコードを消すと、残った相談は読めずに閉じる(`_load`)ので、手順に「消さない」と書いた
 - アルバイト・パートの v5 とトークの AI の t1 の切り替えの E2E(線に届いてから。jyoka/tasks#376、#377)
@@ -1709,12 +1709,12 @@ Web のトーク画面では起きない。Web の発言は新しい会話を始
 
   | 落ちたこと | 場面 | 効いていない決まりと、分かったこと |
   |---|---|---|
-  | 相談を始めずに、求人を探すエリアを聞いた(`switches_to`、`slot`、`not_asks`、`profile`) | talk-baito-weekend(2 回)、talk-after-voice(1 回) | dip の Prompt は、迷いを話したときだけ相談に入り、条件だけの発言では相談に入らずにエリアを聞き、相談に入る前のアルバイト・パートへの切り替えでは playbook を読まない(`get_counseling_playbook` の説明にも同じ)。`start_baito_consultation` を呼ぶと書いてあるのは playbook なので、そこに着かない。t1 の決まりには、いつ始めるかが無かった(「ふだんどおり set_search_track で切り替える」だけ)。正社員は、切り替えたターンに playbook を読む決まりがあるので始まった |
+  | 相談を始めずに、求人を探すエリアを聞いた(`switches_to`、`slot`、`not_asks`、`profile`) | talk-baito-weekend(2 回)、talk-after-voice(1 回) | 事業者の Prompt は、迷いを話したときだけ相談に入り、条件だけの発言では相談に入らずにエリアを聞き、相談に入る前のアルバイト・パートへの切り替えでは playbook を読まない(`get_counseling_playbook` の説明にも同じ)。`start_baito_consultation` を呼ぶと書いてあるのは playbook なので、そこに着かない。t1 の決まりには、いつ始めるかが無かった(「ふだんどおり set_search_track で切り替える」だけ)。正社員は、切り替えたターンに playbook を読む決まりがあるので始まった |
   | 正社員に移ったが、年収が欄に入らない(`slot`) | talk-fulltime-with-salary(2 回) | トークの AI が `start_career_consultation` の前に年収を `save_user_preferences` で保存した(要約の min_annual_salary が「500」「年収500万円以上」)。c2 は始めるときに保存した値を、数を持たない確かめた値として入れ(`career/store.prefill`)、発言から読んだ年収は空の欄にだけ入れるので捨てた |
   | 移った先の最初の返事が、前に分かっていた値に触れない(`acknowledges_prior`) | talk-fulltime-with-salary(2 回)、talk-after-voice(1 回) | 移った先の返事は c2、v5 の `enter`(相づちは入り口の定義の `switched_in` だけ)で、トークの AI の返信は出さない。talk-after-voice の 1 回目が合格したのは、相談を始めずにトークの AI が名古屋に触れて書いたため |
 
 - 直し方: t1 のプロンプトの決まり(`talk.prompt_section` と `start_rule`。上の §4.13 の作りの細部)だけを直した。区分が決まって探したいと言ったら
-  同じターンで相談を始める決まりを、dip の Prompt の相談の入口の決まりより先にし、正社員で始めるターンは発言の条件を保存しない。
+  同じターンで相談を始める決まりを、事業者の Prompt の相談の入口の決まりより先にし、正社員で始めるターンは発言の条件を保存しない。
   例の発言は場面の発言と違うものにした(場面に合わせて覚えさせないため)。入り口を選ぶ 1 問の条件は変えていない(talk-hello と talk-job-search は
   task 362 でも 4 回とも合格)。ツールの説明文も変えていない(t0 と同じものを読むので、本番の動きが変わる)。トークの AI をハーネスにはしていない(§6 の 11)
 - 実モデルで回したもの(Sonnet 5.5。ジャッジも同じ):

@@ -1,6 +1,6 @@
 # PRD: aica v2 - 正社員までカバーし、発話から雇用区分を切り替え、相談を深くする
 
-設計の経緯: jyoka/tasks#94(2026-09-27、ユーザーとの対話で決定)。用語は [CONTEXT.md](../../CONTEXT.md)、後から覆しにくい判断は [ADR-0001](../adr/0001-track-and-playbook-as-dip-tools.md)・[ADR-0002](../adr/0002-one-job-model-with-employment-type.md)。親 PRD は jyoka/tasks#54(aica v1)。
+設計の経緯: jyoka/tasks#94(2026-09-27、ユーザーとの対話で決定)。用語は [CONTEXT.md](../../CONTEXT.md)、後から覆しにくい判断は [ADR-0001](../adr/0001-track-and-playbook-as-provider-tools.md)・[ADR-0002](../adr/0002-one-job-model-with-employment-type.md)。親 PRD は jyoka/tasks#54(aica v1)。
 
 ## Problem Statement
 
@@ -17,7 +17,7 @@
 ## Solution
 
 - **正社員の領域をカバーする**: 求人に雇用区分を持たせ(ADR-0002)、架空の正社員求人を用意し、検索・カード・保存・応募を両方の区分で動かす
-- **雇用区分を発話から切り替える**: 本人の発話から「アルバイト・パート / 正社員 / 未定」を判断し、dip のツール `set_search_track` で切り替えて記録する(ADR-0001)。切り替えは本人に見え、取り消せる
+- **雇用区分を発話から切り替える**: 本人の発話から「アルバイト・パート / 正社員 / 未定」を判断し、事業者のツール `set_search_track` で切り替えて記録する(ADR-0001)。切り替えは本人に見え、取り消せる
 - **相談を深くする**: 区分とチャネル(チャット・音声)ごとの playbook に「明らかにすること」と「掘り下げ方」を書き、`get_counseling_playbook` で配る。目的を必ず聞き、目的とやりたいことを掘り下げ、選択肢を本人の履歴書と発言から作る
 - **チャットと音声で同じプロフィールを使う**: 保存項目を増やし(目的・強み・やりたいこと・避けたいこと・不安、正社員の条件)、会話を締めるときに「相談のまとめ」を残す。チャットも音声も同じ要約を読む
 - **評価で深さと切り替えを測る**: 経歴の厚い人などのペルソナを足し、切り替えはツールの呼び出しで、深さは LLM ジャッジで測る。実 API の予算は $5
@@ -65,7 +65,7 @@ UX の刷新(本番はトーク1画面、履歴書・音声を会話の中へ、
 - 雇用区分は「アルバイト・パート」「正社員」「未定」の3つ。初回は未定。契約社員・派遣は正社員の派生として後で足す
 - 目的(副業・スキル活用・生活費・転職など)は区分とは別の軸で、相談で聞き取って保存する
 - 切り替えの合図: 明示(「正社員で探したい」「転職を考えている」)と強い合図(年収・キャリア・転職時期の話 → 正社員、シフト・時給・学校との両立 → アルバイト)は1回で切り替える。弱い・混在した合図は切り替えずに1問で確かめる。履歴書の内容だけでは切り替えない
-- dip のツール `set_search_track(line_user_id, track, evidence)`: evidence は本人の発言そのまま。切り替えの履歴(いつ・どの発言で・取り消しか)を dip に記録し、`get_user_conversation_summary` に今の区分を載せる。取り消しも同じツールで記録する(画面のボタンから)
+- 事業者のツール `set_search_track(line_user_id, track, evidence)`: evidence は本人の発言そのまま。切り替えの履歴(いつ・どの発言で・取り消しか)を事業者に記録し、`get_user_conversation_summary` に今の区分を載せる。取り消しも同じツールで記録する(画面のボタンから)
 - 区分が変わったターンで、チャットも音声も `get_counseling_playbook` を読み直す
 - 会話の段階(相談・提案・支援・待つ)はツールにしない。「モード」という語は使わない
 
@@ -79,16 +79,16 @@ UX の刷新(本番はトーク1画面、履歴書・音声を会話の中へ、
 ### 検索の質
 - 正解つきの検索評価セット(約30本、両区分、言い換え・否定・経歴の言い方)を作り、上位3件の再現率をオフラインで測る
 - 比べて選ぶもの: embedding のモデル・次元、下限と相対値の決め方、求人を embedding にする文面(注意点を入れるか など)。モデル名と料金は公式ドキュメントで確かめる
-- dip のツールは「LLM を使わず、速く・事実だけを返す」方針のまま。問い合わせを LLM で言い換えて広げる案は採らない
+- 事業者のツールは「LLM を使わず、速く・事実だけを返す」方針のまま。問い合わせを LLM で言い換えて広げる案は採らない
 - それでも否定の言い方が拾えなければ、求人の属性(人と話す度合い・体を使う度合い)を足すかを、評価の結果を見て別に判断する
 
 ### playbook
-- 置き場は dip 側の `dip_mcp/playbooks/{区分}_{chat|voice}.md`。`get_counseling_playbook(track, channel)` で配る。未定の playbook は「区分を確かめる」ことを最初に書く
+- 置き場は事業者側の `provider_mcp/playbooks/{区分}_{chat|voice}.md`。`get_counseling_playbook(track, channel)` で配る。未定の playbook は「区分を確かめる」ことを最初に書く
 - 中身は「明らかにすること」と「掘り下げ方」。次に何を聞くかは決めない
   - 正社員: 目的・転職の理由 / 強み(履歴書と会話から本人の言葉で) / 次にやりたいこと・避けたいこと / 条件(年収・勤務地・働き方・時期) / 不安(ブランク・年齢・未経験職種への挑戦 など)
   - アルバイト: 目的(生活費・副業・経験・学業と両立 など) / 生活の制約(時間帯・曜日・エリア) / 興味・得意 / 経験 / 不安
 - 区分に共通の決まり: 目的とやりたいことは最低1回掘り下げる。選択肢は履歴書と本人の発言から作り、一般論の例を使わない。「分からない」には職種の列挙でなく掘り下げに戻る
-  (2026-10-26、会話の改善 C (4/10)、jyoka/tasks#225 で、相談の問いを 4 問までにし、掘り下げは 1 項目に 1 回までに変えた。今の決まりは `dip_mcp/playbooks/common_chat.md`)
+  (2026-10-26、会話の改善 C (4/10)、jyoka/tasks#225 で、相談の問いを 4 問までにし、掘り下げは 1 項目に 1 回までに変えた。今の決まりは `provider_mcp/playbooks/common_chat.md`)
 - 会話の決まりは区分ごと: 正社員は吹き出しの字数と「3回目の返信までに分岐」を緩める(値は実装タスクで決め、評価の形式判定も合わせる)。アルバイトは今のまま
 - チャットと音声は同じ骨格で、言い回しだけ変える(音声は短く、1問ずつ)。v1 の Prompt の「相談モード」節は playbook に置き換える
 
@@ -115,8 +115,8 @@ UX の刷新(本番はトーク1画面、履歴書・音声を会話の中へ、
   - まだ届いていない変更の知らせ(`profile_changes`。次のターンで AI に渡すもの)
 - 消した後は、次に開くと初回訪問として始まる
 - 消さないのは、会話数の上限の数(quota)と費用台帳だけ。消すと上限を迂回できるため。費用台帳はトークン数と費用だけを持ち、発言の中身を持たない
-- 実装: `line_runtime/server.py` の `/api/profile/forget` が、`dip_mcp/profile.py` の `forget_all`(`reset_user` でその人の dip の状態をまるごと初期化)と、会話のチェックポイントの削除を呼ぶ
-- 同じブラウザ(同じ Cookie の匿名ID)の `/dev` のシナリオ利用者「匿名ID:シナリオユーザー」(例 `匿名ID:sim-new`。`/dev` のトークから入った音声相談の記録もここに入る)も、本人の記録なのでまとめて消す。評価シナリオ(`evals/scenarios.py` の `load_scenarios`)にあるシナリオユーザーごとに、上と同じ消し方(dip の状態・会話・読み取れなかった直前のアップロード(メモリ上の `unread_uploads`)・音声の下書きのファイル)をする。別のブラウザのシナリオ利用者は消せない(jyoka/tasks#122)。本番の `/` の音声相談は匿名ID そのもの(`w-…`)に入り、上の消し方で消える
+- 実装: `line_runtime/server.py` の `/api/profile/forget` が、`provider_mcp/profile.py` の `forget_all`(`reset_user` でその人の事業者の状態をまるごと初期化)と、会話のチェックポイントの削除を呼ぶ
+- 同じブラウザ(同じ Cookie の匿名ID)の `/dev` のシナリオ利用者「匿名ID:シナリオユーザー」(例 `匿名ID:sim-new`。`/dev` のトークから入った音声相談の記録もここに入る)も、本人の記録なのでまとめて消す。評価シナリオ(`evals/scenarios.py` の `load_scenarios`)にあるシナリオユーザーごとに、上と同じ消し方(事業者の状態・会話・読み取れなかった直前のアップロード(メモリ上の `unread_uploads`)・音声の下書きのファイル)をする。別のブラウザのシナリオ利用者は消せない(jyoka/tasks#122)。本番の `/` の音声相談は匿名ID そのもの(`w-…`)に入り、上の消し方で消える
 
 ### 音声の下書き
 - 履歴書下書きのスキーマ(`docs/design/resume-draft-schema.md`。今は [LLD の 5.5](../architecture/lld.md#55-resume-draft))は1つのまま、任意項目 `document_kind`(履歴書 / 職務経歴書)を足して format_version 1.1 にする。任意項目なので、履歴書の読み取り(resume-intake)と保存はそのまま動く
@@ -140,12 +140,12 @@ UX の刷新(本番はトーク1画面、履歴書・音声を会話の中へ、
 
 | # | タスク | 主に触る場所 | Blocked by |
 |---|---|---|---|
-| A | 正社員の求人データとスキーマ(employment_type・pay・区分ごとの職種・正社員の項目・架空の40件・ベクトルの作り直し・recommend_jobs の引数・カードと回答と事実照合の年収対応) | dip_mcp/data.py・logic.py・server.py、fixtures、scripts、talk-core.js のカード | #91(カードの描画が talk-core.js に移ってから) |
-| B | 検索の質(検索評価セット・embedding の設定の比較と選定・下限の見直し) | dip_mcp/embedding.py・logic.py、evals の検索評価 | A |
-| C | 雇用区分の記録と検知(set_search_track・切り替えの履歴・要約への反映・再訪で引き継ぎ・Prompt の合図の決まり) | dip_mcp/logic.py・server.py・prompts | なし |
-| D | 保存項目の拡張と相談のまとめ(新項目・正社員の条件・相談のまとめ・個人情報の防御・聞き直し判定の拡張。#61 を吸収) | dip_mcp/logic.py・server.py、evals/checks.py | C(同じ logic と要約を触る) |
+| A | 正社員の求人データとスキーマ(employment_type・pay・区分ごとの職種・正社員の項目・架空の40件・ベクトルの作り直し・recommend_jobs の引数・カードと回答と事実照合の年収対応) | provider_mcp/data.py・logic.py・server.py、fixtures、scripts、talk-core.js のカード | #91(カードの描画が talk-core.js に移ってから) |
+| B | 検索の質(検索評価セット・embedding の設定の比較と選定・下限の見直し) | provider_mcp/embedding.py・logic.py、evals の検索評価 | A |
+| C | 雇用区分の記録と検知(set_search_track・切り替えの履歴・要約への反映・再訪で引き継ぎ・Prompt の合図の決まり) | provider_mcp/logic.py・server.py・prompts | なし |
+| D | 保存項目の拡張と相談のまとめ(新項目・正社員の条件・相談のまとめ・個人情報の防御・聞き直し判定の拡張。#61 を吸収) | provider_mcp/logic.py・server.py、evals/checks.py | C(同じ logic と要約を触る) |
 | E | 評価の仕組みとペルソナ(ペルソナ約5本・区分の機械判定・深さのジャッジ項目・安いモデル・ターン上限・--only・費用の累計と $4 での停止)と**基準の計測**(全14本×2) | evals/ | A、C、D |
-| F | チャットの playbook(正社員・アルバイト・未定の chat 版・get_counseling_playbook・Prompt の相談モード節の置き換え・区分ごとの会話の決まり)と、playbook の調整(5本×最大5回) | dip_mcp/playbooks、prompts、evals/checks.py | E |
+| F | チャットの playbook(正社員・アルバイト・未定の chat 版・get_counseling_playbook・Prompt の相談モード節の置き換え・区分ごとの会話の決まり)と、playbook の調整(5本×最大5回) | provider_mcp/playbooks、prompts、evals/checks.py | E |
 | G | 音声の playbook と下書き(voice 版 playbook・音声が set_search_track / get_counseling_playbook / save を使う・document_kind と format_version 1.1・下書きの表示) | voice_resume/、docs/design/resume-draft-schema.md(今は LLD の 5.5) | F、#92(音声の配信が line_runtime 配下に移ってから) |
 | H | 完了時の計測(全14本×2、基準と比較、PRD の完了判定)。jyoka/tasks#65 を置き換える | evals/ | B、F、G |
 
@@ -179,8 +179,8 @@ UX の流れ(登録済み):
 
 ## Testing Decisions
 
-- 良いテストは、ユーザーから見える振る舞い(トーク画面の API から入って、返信・カード・dip の状態・要約に何が出るか)を確かめる。実装の内部(どの関数を何回呼んだか)をなぞらない
-- 各実装タスクはオフラインの台本テスト(LLM を台本で差し替え、本物の dip MCP を通す)で確かめ、実 API を呼ばない。先行例: `tests/test_revisit.py`、`tests/test_consult.py`、`tests/voice/test_uploaded_resume.py`
+- 良いテストは、ユーザーから見える振る舞い(トーク画面の API から入って、返信・カード・事業者の状態・要約に何が出るか)を確かめる。実装の内部(どの関数を何回呼んだか)をなぞらない
+- 各実装タスクはオフラインの台本テスト(LLM を台本で差し替え、本物の事業者 MCP を通す)で確かめ、実 API を呼ばない。先行例: `tests/test_revisit.py`、`tests/test_consult.py`、`tests/voice/test_uploaded_resume.py`
 - 区分の切り替え: 明示・強い合図・弱い合図・履歴書だけ・取り消し・再訪での引き継ぎを、台本でそれぞれ確かめる
 - 保存と共有: チャットで保存した項目と相談のまとめが、音声のアドバイザーの指示に入ること(PR #10 の再現テストと同じ作り)
 - 求人: 区分ごとの職種の完全一致、pay の表示、未定での両方からの提案、事実照合(fabrications)の pay 対応
