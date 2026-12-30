@@ -559,6 +559,15 @@ VIEW_OUTRO = f"直すときは、このトークで言い直してください�
 NONE_TEXT = "なし"
 
 
+# Google カレンダー(task 452)は Web のトークで使う。LINE では、つなげる画面の URL を案内するだけ。
+# LINE の本人に結んだリンクは作らない(リンクをほかの人に開かせて、その人のカレンダーを自分の LINE につなぐことができてしまう)
+CALENDAR_TEXT = "カレンダー連携"
+CALENDAR_GUIDE = ("Google カレンダーは、Web のトークでつなげます。LINE のトークでは、まだ使えません。\n"
+                  "下の URL をブラウザで開き、「プロフィール」の「Google カレンダー」からつないでください。"
+                  "Web のトークは、この LINE とは別の相談として始まります。\n\n{url}")
+CALENDAR_OFF_TEXT = "いまは Google カレンダーをつなげません。"
+
+
 def data_command(text: str) -> str | None:
     """見る、消すの決まった文なら "view_data" / "forget_data"(前後の空白は見ない)。ほかは None(ふつうの発言)。"""
     return {VIEW_DATA_TEXT: "view_data", FORGET_DATA_TEXT: "forget_data"}.get(text.strip())

@@ -17,6 +17,7 @@ Web プロセスが起動時と 1 日 1 回、期間を過ぎたものを消し�
 | 使われなくなった人(`data/state.json` の行、連携、音声の下書きのファイル) | 最後の利用から 180 日 | `provider_mcp.retention.USER_TTL` |
 | 「すべて消す」で持ち越した部屋の名前 | 消した時刻から 1 日 | `provider_mcp.retention.FORGOTTEN_ROOMS_TTL` |
 | 費用台帳(`data/costs.jsonl`)のユーザーID | 90 日。過ぎたら日ごとの合計にする。「すべて消す」では、すぐにその人のユーザーIDを外す(金額は残す) | `line_runtime.ledger.ID_TTL` |
+| Google カレンダーの予定の案(`data/calendar.db`) | 案を出した日から 30 日。作った予定は event ID と日時だけを残す。接続は、使われなくなった人と一緒に消す | `line_runtime.purge.CONVERSATION_TTL` |
 | Cookie `aica_uid` | 最後に画面を開いた日から 180 日 | `line_runtime.server.ANON_COOKIE_MAX_AGE` |
 
 | 環境変数 | 既定 | 用途 | `.env` |
@@ -74,6 +75,17 @@ LINE 公式アカウントで使うものです。LINE で試さないなら要�
 | `AICA_PUBLIC_URL` | なし | 手元の Web サーバーの公開 URL(Tailscale Funnel かトンネルの https の URL)。LINE で出す LIFF 画面(LIFF の設定が無いとき)と事業者のログインの画面へのリンクの前に付ける。無ければリンクを出さず、アカウント連携も始めない | 可 |
 | `LINE_LIFF_ID` | なし | LIFF アプリ(LINE ミニアプリのその環境)の LIFF ID。`LINE_LIFF_CHANNEL_ID` と両方あるときだけ、LINE のボタンと操作(履歴書、音声相談、レジュメ・アーケード)を LIFF アプリで開き、`/liff/line/…` の画面と `POST /api/liff/…` を開く(無ければ 404 で、ほかは今までどおり)。そのときは `AICA_ID_KEY` も要る(無い、短いときは起動で止まる) | 可 |
 | `LINE_LIFF_CHANNEL_ID` | なし | LIFF アプリを置いたチャネル(LINE ミニアプリのその環境)の ID。LIFF の ID トークンを LINE に確かめてもらうときの `client_id`(`aud`)。前の名前の `LINE_LOGIN_CHANNEL_ID` も読む(こちらが先) | 可 |
+
+Google カレンダーをつなぐときに使うものです([設計メモ](design/google-calendar.md))。3 つがそろったときだけ、プロフィール画面に「Google カレンダー」が出ます。無ければ今までと同じです。
+
+| 環境変数 | 既定 | 用途 | `.env` |
+|---|---|---|---|
+| `GOOGLE_OAUTH_CLIENT_ID` | なし | Google Cloud の OAuth 2.0 クライアント(種類は「ウェブ アプリケーション」)の ID | 可 |
+| `GOOGLE_OAUTH_CLIENT_SECRET` | なし | そのクライアントのシークレット | 可 |
+| `AICA_CALENDAR_TOKEN_KEY` | なし | 本人のリフレッシュトークンを暗号にする鍵。32 バイト以上(例 `python -c "import secrets; print(secrets.token_hex(32))"`)。短いとカレンダーは開かない(起動は止まらず、警告のログが出る)。変えると、つないだ人は全員つなぎ直しになる | 可 |
+
+戻り先の URL(リダイレクト URI)は、`AICA_PUBLIC_URL` があれば `<AICA_PUBLIC_URL>/calendar/callback`、無ければ `http://127.0.0.1:<LINE_SIM_PORT>/calendar/callback` です。
+Google Cloud に、同じ URL を登録します。
 
 音声相談で使うものです。トークだけを試すなら要りません。
 

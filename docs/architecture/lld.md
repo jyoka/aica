@@ -122,6 +122,7 @@ flowchart TB
 | `quota.py` | ターン数の上限と、ターンとは別の 1 日の回数(`take_daily`。AI つきのゲームの遊び) | `DailyQuota`、`ip_key`、`person`、`today`、`limit_reply` |
 | `ledger.py` | 費用台帳と料金表。`python -m line_runtime.ledger` で集計する。90 日を過ぎた行を日ごとの合計にし、「すべて消す」でその人の行のユーザーIDを外す(5.3) | `PRICES`、`cost_usd`、`Ledger`(`fold_old`、`forget`、`rows_of`)、`fold`、`summarize`、`ID_TTL`、`FOLDED`、`DAILY_TOTAL` |
 | `purge.py` | 期間で消す掃除(4.6)。Web プロセスの中で走る。CLI `python -m line_runtime.purge` は内部の口を呼ぶだけ | `purge`、`main`、`CONVERSATION_TTL`、`EVERY`、`INTERNAL_PATH` |
+| `gcal/` | 本人の Google カレンダー(4.13)。`store.py`(暗号にしたトークンと予定の案の SQLite)、`oauth.py`(Google のログイン、更新、取り消し)、`mcp.py`(公式の Calendar MCP の呼び出し)、`service.py`(それらをまとめ、エージェントの道具と承認を持つ)。FastAPI に依存しない | `CalendarStore`、`TokenBox`、`GoogleOAuth`、`SCOPES`、`CalendarMcp`、`ALLOWED`、`CalendarService`(`start`、`finish`、`forget`、`tools`、`approve`、`reject`、`overlay`、`notice`)、`from_env`、`configured` |
 | `baito_cards.py` | アルバイトの相談を 1 タップで始めるカード(入口、職種の結果)。ハーネスのターンの結果の `card` を、LINE の Flex(暗い色、static の PNG)と Web の文の形にする(下の「アルバイト・パートの相談(ハーネス)」) | `flex`、`text`、`view`、`entry_flex`、`result_flex`、`icon_url`、`CARD_BG` |
 | `progress_ui.py` | プロフィールが育つのを見せる部品(帯、プロフィールカード、完成)。ハーネスがターンの結果に足した `progress` から 0〜1 つ選び、LINE の Flex と文の形を作る。アルバイトと正社員で使う(下の「アルバイト・パートの相談(ハーネス)」) | `build`、`choose`、`mode`、`band_flex`、`card_flex`、`complete_flex`、`band_text`、`card_text`、`complete_text`、`profile_rows`、`flex_text`、`flex_chars`、`MODE_ENV`、`BAND_SIZE`、`BAR_COLOR` |
 | `career_ui.py` | 正社員のヒアリングの形 D の部品(「始める」の 1 枚、職歴カード、まとめ、全部の完成のカルーセル)を Flex と文の形にする。帯とプロフィールカードは `progress_ui` を使う。どれを付けるかは事業者の `career/ui.py` が決める(下の「正社員の相談(ハーネス)」) | `build`、`start_flex`、`career_card_bubble`、`review_flex`、`complete_flex`、`flex_lines`、`flex_text`、`STAMP_PATH` |
@@ -196,7 +197,8 @@ classDiagram
   費用台帳と画面の `llm` の行には載せません(`additional_kwargs` の `turn_limit`)
 - `ScenarioMiddleware` は、指示を `PLATFORM_PROMPT` + 入口の事業者の Prompt + 窓口 + `USER_NOTE` にします。入口は会話の state(`entry`)から読みます。
   ユーザーIDは載せません。`USER_NOTE` は「ツールの `line_user_id` には `me`(`PINNED_USER`)を入れる」で、`PinUserMiddleware` が
-  会話の state の `line_user_id` に置き換えます。指示はユーザーごとに変わらないので、プロンプトキャッシュも壊しません。
+  会話の state の `line_user_id` に置き換えます。ツールがエラーを返したら、文に載った本当の ID を `me` に戻し、
+  検証のエラーに載る引数の写し(`input_value={...}`)を落としてから、LLM と会話の保存に渡します(`_hide_user`)。指示はユーザーごとに変わらないので、プロンプトキャッシュも壊しません。
   窓口(`channel_note`)は state の `channel`(`web` / `line`)と `channel_features`(LINE で LIFF 画面で使えるもの)から作り、
   LINE で使えないもの(履歴書の読み込み、音声相談、レジュメ・アーケード)は勧めず、`actions` も付けないよう書きます。
   LIFF の設定があれば、レジュメ・アーケードは要約の `arcade_url` をボタンにでき、AI と保存も LINE の本人で使えると書きます。
@@ -583,7 +585,7 @@ flowchart LR
   `line_channel.check_internal_key` で、起動を止めます。次に `DailyQuota` と LINE の `SeenEvents` を作り、`LineRuntime` に入ります。`LineRuntime.__aenter__` は
   事業者と MCP のセッションを 1 本だけ張り(`provider_connection`)、ツールを読み、イベントの入口(`A`、`visit`、`revisit`、`D`)ごとに事業者の
   Prompt を読んでから、エージェントを作ります。事業者の Prompt を変えたら Web プロセスを起動し直します
-- 事業者の子プロセスは親の環境変数をすべて受け取ります(`env=dict(os.environ)`、R15)
+- 事業者の子プロセスは、Google カレンダーの 3 つ(`gcal.SECRET_ENVS`)のほかの、親の環境変数をすべて受け取ります(`provider_connection`、R15)
 - `LineRuntime.__aexit__` は、進行中のターン(`_running`)が終わるのを待ってから MCP のセッションを閉じます
 - 音声ワーカーは LiveKit Agents の CLI で動きます。CLI に渡す前に `check_settings` で、Web プロセスと同じ
   `line_channel.check_internal_key` を呼びます。鍵が無い、短いときは、何が足りないかと鍵の作り方を出して終わります(終了コード 1)。
@@ -656,6 +658,11 @@ flowchart LR
 | `DELETE /api/profile/voice/{id}` | `profile_voice_delete` | Cookie + 書き込みの枠 | - | 下書きを空にし、`data/voice-resume/` に書き出したファイルがあれば消す。無ければ 404 |
 | `DELETE /api/profile/saved/{job_id}` | `profile_unsave` | Cookie + 書き込みの枠 | - | 保存の取り消し、知らせ |
 | `POST /api/profile/forget` | `profile_forget` | Cookie | - | 「すべて消す」(4.6) |
+| `POST /api/calendar/connect` | `calendar_connect` | Cookie + 書き込みの枠 | - | Google の同意の画面の URL を返す。`calendar` の同意がまだなら 403、もうつないでいれば 409、設定が無ければ 503(4.13) |
+| `GET /calendar/callback` | `calendar_callback` | Cookie と `state` | - | Google から戻る画面。トークンを暗号にして `data/calendar.db` に置く。クエリはアクセスログに出さない |
+| `DELETE /api/profile/calendar` | `calendar_disconnect` | Cookie | - | 「接続を外す」。Google の取り消しを確かめられなければ `calendar_revoke_failed` |
+| `PUT /api/profile/calendar/account` | `calendar_account` | Cookie | - | 本人のアドレスが 1 つに決まらないとき、本人が選んだもの |
+| `POST /api/calendar/proposals/{id}/approve`、`/reject` | `calendar_answer` | Cookie | - | 予定の案への返事。`approve` だけが Google に予定を作る |
 | `POST /api/voice/start` | `voice_start` | 本人 + 同意(`terms`、`voice`) | 1 | 部屋の記録(`record_voice_room`、終わっていない部屋の `ActiveVoiceRooms`)。LiveKit の設定が無ければターンを使わずに 503、その人(シナリオユーザーも匿名IDにまとめる)に終わっていない部屋があればターンを使わずに 409、上限なら 429 |
 | `POST /api/voice/wait` | `voice_wait` | 本人 | - | -(最長 `VOICE_WAIT_MAX` 30 秒、既定 25 秒) |
 | `POST /api/voice/result` | `voice_result_in` | 内部の鍵 | - | 音声相談の結果、会話にエージェントの返信を足す。部屋はまだ終わったとみなさない。「すべて消す」の前の部屋なら 410。下書きが `DRAFT_MAX`(2 万字)を超えたら 422 |
@@ -666,7 +673,7 @@ flowchart LR
 | `GET /liff/voice/draft` | `liff_voice_draft` | 画面 | - | -(下書き) |
 | `GET`、`POST /liff/apply` | `liff_form`、`liff_submit` | 画面 | - | 応募の確定(`submit_application`)。欄には架空の値(`DEMO_FORM_VALUES`)を最初から入れる。入力値は読まず、保存しない |
 | `POST /api/liff/session` | `liff_session` | LIFF の ID トークン(LINE の検証) | - | Cookie `aica_liff`。確かめられなければ 401 で Cookie を消す。JSON でなければ 415。LIFF の設定が無ければ 404 |
-| `POST /api/liff/consent` | `liff_consent` | LIFF | - | 同意の記録(LIFF 画面の「同意して…」)。`terms` も受ける(task 239)。`terms` と一緒に `also`(`resume` か `voice`)を 1 回で記録できる(`also` は `kind: terms` のときだけ。ほかは 422)。`resume`、`voice` だけなら `terms` の後だけ(前なら 403)。版が違えば、どれも記録せず 409。`terms` を初めて記録したら `logic.await_greeting`(次のトークを挨拶から。push はしない) |
+| `POST /api/liff/consent` | `liff_consent` | LIFF | - | 同意の記録(LIFF 画面の「同意して…」)。`terms` も受ける(task 239)。`terms` と一緒に `also`(`resume`、`voice`、`calendar` のどれか)を 1 回で記録できる(`also` は `kind: terms` のときだけ。ほかは 422)。`resume`、`voice` だけなら `terms` の後だけ(前なら 403)。版が違えば、どれも記録せず 409。`terms` を初めて記録したら `logic.await_greeting`(次のトークを挨拶から。push はしない) |
 | `GET /liff/line` | `liff_line_entry` | LIFF | - | -(LIFF アプリのエンドポイント URL。`liff.state` があれば殻) |
 | `GET /liff/line/resume`、`GET /liff/line/voice/draft` | `liff_line_resume`、`liff_line_voice_draft` | LIFF | - | -(`/liff/resume`、`/liff/voice/draft` と同じ中身。`scenario_user` は無い) |
 | `GET`、`POST /liff/line/apply` | `liff_line_form`、`liff_line_submit` | LIFF | - | 応募の確定(`/liff/apply` と同じ) |
@@ -1082,7 +1089,7 @@ sequenceDiagram
     S->>F: 書き出した下書きのファイルを消す
 ```
 
-- 会話を消してから事業者の状態を消します。途中で失敗しても、もう一度押せばやり直せます
+- Google カレンダーの接続を外し(4.13)、会話を消してから、事業者の状態を消します。途中で失敗しても、もう一度押せばやり直せます
 - `forget_all` は `resume_upload_seq`、`voice_result_seq` を残します。古いリンクの番号が、消した後の新しい結果を開かないためです。
   消す前に発行した部屋は `forgotten_voice_rooms` に移し、後から届いた結果を 410 で断ります。持ち越す値は、1 人の行を初期に戻すのと
   同じロックの中で書き戻します(`State.reset_user` の `keep`)
@@ -2138,6 +2145,33 @@ sequenceDiagram
 3. `fake_line_account_link` は、開いた Cookie の匿名ユーザーIDで `open_account_link` を呼び、できた accountLink のイベントの `link` を
    `account_link` に渡します(LINE の webhook の署名を確かめた後と同じ処理)。結果の文を画面に出します
 
+### 4.13 Google カレンダー
+
+設計と理由は [google-calendar.md](../design/google-calendar.md)、全体の流れは HLD の 4.12 です。
+
+- 設定(`GOOGLE_OAUTH_CLIENT_ID`、`GOOGLE_OAUTH_CLIENT_SECRET`、32 バイト以上の `AICA_CALENDAR_TOKEN_KEY`)がそろうと `CalendarService.available` が真になります。
+  そろわなくても `CalendarService` は作ります。前につないだ人の分を消せるようにするためです
+- 道具は `LineRuntime` の起動のときに、事業者のツールに足します。見せるのは、`LineState.calendar` が真のターン(Web で、つないでいる人)だけです
+  (`ScenarioMiddleware`)。`line_user_id` は、事業者のツールと同じく `PinUserMiddleware` が固定します
+- `check_calendar_availability` は、`suggest_time` の答えから始まりと終わりだけを最大 10 件返します。`omittedAttendees` があれば、本人の予定を見られていないので失敗にします
+- `propose_calendar_event` は、案を `proposals` に保存するだけです。引数の誤りは `error` で返し、エージェントに直させます(本人には見せない)
+- 返信の `calendar_proposals` は `render` がツールの結果から作り、今の状態(`status`、`message`)は `CalendarService.overlay` が返すたびに足します。描き直した履歴も同じです
+- 案の状態は次のとおりです
+
+  | 状態 | 意味 | 次 |
+  |---|---|---|
+  | `pending` | 本人の返事を待つ | 「カレンダーに入れる」で `creating`、「やめる」で `rejected` |
+  | `creating` | `create_event` を呼んでいる | `created`、`pending`(断られた)、`unknown` |
+  | `created` | 予定を作れた(`event_id` を持つ) | - |
+  | `rejected` | やめた | - |
+  | `unknown` | 作れたか分からない | - |
+
+  `pending` から先へは、条件つきの UPDATE(`CalendarStore.move`)で 1 回だけ進みます。二度押しても、予定は 1 件です。
+  画面には、ほかに `passed`(始まりの時刻が過ぎた)と `gone`(案が無い)が出ます
+- 本人の返事は、次の本人のターンの前に、知らせとしてエージェントに 1 回だけ渡します(`turn.calendar_notice`)。ボタンを押しても、ターンは数えません
+- MCP は、1 回ごとにつないで閉じます。SDK の `call_tool` は、結果の後に `list_tools` を呼び、形が違うと例外にします。
+  予定を作った後に失敗に見えるので使わず、`tools/call` を直に送ります
+
 ## 5. 手元のファイルと保存するデータ
 
 | ファイル | 書く者 | 読む者 | 形式 |
@@ -2158,6 +2192,7 @@ sequenceDiagram
 | `data/provider_events.lock` | `behavior.stores` | 同 | `fcntl.flock` の印(最初の準備を 1 つのプロセスだけが行う) |
 | `data/provider_migration.lock`、`data/provider_migration.inprogress` | `legacy.prepare` | 同 | 旧い名前のデータを移す間の印。ロックは移すプロセスを 1 つにする。`inprogress` は移している間だけあり、あるのに `AICA_LEGACY_PREFIX` が無ければ起動を止める |
 | `data/provider_accounts.db` | `provider_mcp.accounts.Accounts`(Web プロセス、`State.reset` と `reset_user`) | `Accounts.provider_id`(`behavior.provider_id`。事業者の子プロセスも) | SQLite(5.9)。場所は `State` と同じディレクトリ |
+| `data/calendar.db` | `line_runtime.gcal.store.CalendarStore`(Web プロセス) | 同 | SQLite(4.13)。0600。`secure_delete` で、消した行をファイルに残さない |
 | `fixtures/*.json` | 人、`scripts/gen_*.py` | 事業者、評価 | 5.7 |
 | `voice_resume/data/wage_reference.json` | `scripts/voice/update_wage_reference.py` | `wages.load_reference` | `WageReference` |
 
@@ -2190,7 +2225,7 @@ sequenceDiagram
 | `arcade_metrics` | 指標のための数 `{started, saved, blanks, replaced}`(答えの中身は持たない) | `arcade.start_play`、`arcade.save_draft`、`arcade.record_replaced` |
 | `last_seen_at` | 最後の利用の時刻(実際の時刻、UTC。秒まで)。ターン(プッシュを除く)、プロフィールの書き換え、雇用区分の取り消し、シナリオの開始、音声相談の開始と結果、履歴書のアップロード、ゲームの開始と保存で書く。fixtures のユーザーそのものには書かない | `retention.touch`、`retention.sweep`(無い行)、`forget_all`(消した時刻) |
 | `forgotten_at` | 「すべて消す」の時刻(`forgotten_voice_rooms` を持ち越したときだけ)。1 日で部屋の名前と一緒に外れる | `forget_all`、`retention.sweep` |
-| `consents` | 本人の同意 `{terms|resume|voice: {version: {terms, privacy}, at}}`(`version` は規約とポリシーの版、`at` は実際の時刻、UTC)。人(匿名ID、`l-…`)の行にだけ書き、シナリオユーザーは匿名IDの行を見る。今の版と違えば同意していない扱い。「すべて消す」では持ち越さない | `consent.record`(`POST /api/consent`、`POST /api/liff/consent`、LINE の postback) |
+| `consents` | 本人の同意 `{terms|resume|voice|calendar: {version: {terms, privacy}, at}}`(`version` は規約とポリシーの版、`at` は実際の時刻、UTC)。人(匿名ID、`l-…`)の行にだけ書き、シナリオユーザーは匿名IDの行を見る。今の版と違えば同意していない扱い。「すべて消す」では持ち越さない | `consent.record`(`POST /api/consent`、`POST /api/liff/consent`、LINE の postback) |
 
 時刻は `data.now(line_user_id)` の値です(HLD の 4.7、R4、ADR-0004)。`last_seen_at` と `forgotten_at` だけは、シナリオユーザーも
 実際の時刻です(期間で消す掃除が実際の時刻で数えるため。`retention.clock`)。
@@ -2616,6 +2651,7 @@ HLD の 4.9 の中身です。決定は [ADR-0005](../adr/0005-separate-event-lo
 | 部屋 | ブラウザ、ワーカー | LiveKit Cloud | 相談ごと | なし |
 | LiveKit のブラウザ用ライブラリ | `talk-core.js` | jsDelivr の `livekit-client@2` | シートを開いたとき | -(R11) |
 | LINE の入力中の表示、返信、push | `server._line_user_events`(`line_channel.LineApi`) | LINE Messaging API(`api.line.me`)。1 回 10 秒で打ち切り | LINE のイベントごと。push は返信トークで返せなかったときだけ | なし。push は LINE 公式アカウントの月のメッセージ数に数えられる |
+| Google カレンダー | `line_runtime.gcal.mcp.CalendarMcp.call`、`oauth.GoogleOAuth` | Google の Calendar MCP(Streamable HTTP。1 回 20 秒で打ち切り)と OAuth の口(1 回 10 秒) | つないだ人の空き時間の確認、承認した予定の作成、接続と切断 | なし(Standard Tier は無料。1 日 5,000 回まで) |
 | レジュメ・アーケードの AI | `resume_arcade.stages.run`(`line_runtime.llm.parse`) | 反応は Anthropic `claude-haiku-5-5`(既定)か `gpt-6-luna`、まとめは `LINE_SIM_MODEL` | 遊びの段ごと | 費用台帳 |
 | 模擬ユーザー、ジャッジ | `evals.run.sim_reply`、`evals.judge` | Anthropic `claude-sonnet-5-5`(既定)か `gpt-6-luna` | 評価のときだけ | 予算台帳 |
 
@@ -2753,6 +2789,11 @@ Deepgram の改善プログラムから外れる(`mip_opt_out=true`)と割引が
 | 履歴書から何も読めない | 前の読み取り結果を残し、読めなかった前提で 1 問 | `server.resume_upload`、`event_input` |
 | 消す途中で失敗 | 会話は 1 つのトランザクション。もう一度押せばやり直せる順で消す | `LineRuntime._erase`、`profile_forget`、`profile_resume_delete` |
 | 事業者の MCP に繋がらない(音声) | 相談は始まる。`propose_jobs` は「提案できない」と LLM に伝え、会話を締めさせる | `voice_resume.agent.entrypoint`、`ResumeAdvisor.propose_jobs` |
+| カレンダーの空き時間を見られない(MCP、トークンの更新) | ターンは続ける。エージェントには `failed` を返し、本人に見せる一文は `render` が吹き出しに足す | `CalendarService._guarded`、`runtime.render` |
+| カレンダーの接続が切れた(`invalid_grant`) | トークンを消し、つなぎ直しを案内する | `CalendarService._token` |
+| `data/calendar.db` を読めない | つないでいない人と同じ動きにする。壊れていたら消して作り直す。「すべて消す」では、消せなければ 500 で何も消さない | `CalendarService._read`、`CalendarStore.reset_if_broken` |
+| 予定を作れなかった(作る前に断られた) | 案を `pending` に戻す。もう一度押せる | `CalendarService.approve` |
+| 予定を作れたか分からない(答えが来ない、道具の中の失敗、途中の再起動) | 案を `unknown` にし、やり直さない。本人に Google カレンダーを見てもらう | `CalendarService.approve`、`CalendarStore.interrupted` |
 | 事業者の要約か playbook が読めない(音声) | 確認なし、`FALLBACK_PLAYBOOK` で始める | `prepare_advisor`、`advisor_instructions` |
 | 求人の検索の失敗(音声) | 警告のログを出し、LLM に伝えて会話を締めさせる | `ResumeAdvisor.propose_jobs` |
 | 保存、記録、調べものの失敗(音声) | 警告のログを出し、LLM に伝えて会話を続ける | `ResumeAdvisor` の各ツール |
@@ -2930,6 +2971,10 @@ Deepgram の改善プログラムから外れる(`mip_opt_out=true`)と割引が
     掃除が日ごとの合計にまとめます(`::test_forget_all_takes_the_user_ids_off_the_ledger_and_keeps_the_totals`、
     `::test_rows_forgotten_before_90_days_are_still_folded_into_daily_totals`)。LINE の「データを消す」も同じです
     (`tests/test_line_data.py::test_forget_data_asks_first_and_then_erases_the_same_as_the_web_forget_all`)
+
+31. Google カレンダーは、承認の前に書く道具を呼ばず、承認でプライマリに 1 件だけ作り、やめたら 0 件です。エージェントに見える道具は 2 つだけで、
+    予定の中身を読む道具はありません。リフレッシュトークンの平文は `data/` のどのファイルにもありません。カレンダーが失敗しても相談は続きます。
+    「接続を外す」と「すべて消す」の後は呼べません(`tests/test_calendar.py`。Google は `tests/fake_google.py` の偽物)
 
 ## 10. テストと評価の仕組み
 

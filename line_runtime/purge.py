@@ -7,6 +7,8 @@
   「すべて消す」と違い、持ち越す値も残さない(provider_mcp.retention)
 - 「すべて消す」で持ち越した部屋の名前: 消した時刻から 1 日
 - 費用台帳(data/costs.jsonl)のユーザーID: 90 日を過ぎた行を日ごとの合計にする(line_runtime.ledger.fold_old)
+- Google カレンダー(data/calendar.db): 使われなくなった人の接続は、会話と一緒に消す(Google の側でも取り消す)。予定の案は
+  CONVERSATION_TTL(30 日)で消し、作った予定は event ID だけを残す
 - 最後に SQLite(会話と連携の表)を VACUUM する
 
 ターンと交差しないよう、会話とユーザーは、そのユーザーの user_lock の中で消す。user_lock・会話の番号のキャッシュ・
@@ -31,6 +33,7 @@ from collections.abc import Callable, Iterable
 from contextlib import AsyncExitStack
 from datetime import timedelta
 
+from line_runtime.gcal.service import CalendarService
 from line_runtime.runtime import LineRuntime
 from provider_mcp import accounts, retention
 from provider_mcp.data import State
@@ -44,7 +47,8 @@ log = logging.getLogger("uvicorn.error").getChild("purge")
 
 
 async def purge(rt: LineRuntime, state: State, *, scenario_users: Iterable[str], unread_uploads: dict,
-                voice_ready: dict, remove_files: Callable[[list[str]], None]) -> dict:
+                voice_ready: dict, remove_files: Callable[[list[str]], None],
+                calendar: CalendarService | None = None) -> dict:
     """1 回の掃除。消した数を返す。
     scenario_users: /dev のシナリオユーザーの名前(人と一緒に、その人の「匿名ID:シナリオユーザー」の会話も消す)。
     unread_uploads・voice_ready: Web プロセスのメモリ(消した人の分を外す)。remove_files: 音声の下書きのファイルを消す。
@@ -68,6 +72,8 @@ async def purge(rt: LineRuntime, state: State, *, scenario_users: Iterable[str],
             people = await asyncio.to_thread(retention.still_expired, state, list(swept["expired"]))
             doomed = [uid for uid in targets if retention.person(uid) in people]
             for uid in doomed:  # 会話を消してから事業者の状態を消す(server.profile_forget と同じ順)
+                if calendar:  # 先に外す: 消せなければここで止まり、次の掃除でやり直す(人の行だけ消えて、トークンが残らないように)
+                    await calendar.forget(uid)
                 await rt.forget(uid)
             removed = await asyncio.to_thread(retention.remove_expired, state, people)
         for uid in doomed:
@@ -75,6 +81,13 @@ async def purge(rt: LineRuntime, state: State, *, scenario_users: Iterable[str],
             voice_ready.pop(uid, None)
         remove_files(removed["files"])
 
+    if calendar:
+        # 事業者の状態に行の無い人の接続(行を消した後に残ったもの)。期間を数えられないので、ここで外す
+        for uid in sorted(set(calendar.store.users()) - set(state.user_ids())):
+            async with rt.user_lock(uid):
+                if uid not in state.user_ids():
+                    await calendar.forget(uid)
+        await asyncio.to_thread(calendar.store.sweep, cutoff)
     ledger_ids = await asyncio.to_thread(rt.ledger.fold_old, now)
     await rt.vacuum()
     await asyncio.to_thread(accounts.of(state).vacuum)

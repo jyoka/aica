@@ -380,6 +380,54 @@ LINE 公式アカウントもつなぐときに足すものです(README の「L
 | `AICA_ID_KEY` | LINE のユーザーIDを作る鍵(32 バイト以上)。**一度決めたら変えない**([ADR-0008](../adr/0008-keyed-line-user-id.md)) |
 | `AICA_PUBLIC_URL` | `https://<名前>.onrender.com` |
 
+Google カレンダーもつなぐときに足すものです(下の「Google カレンダー」)。`render.yaml` には書いていません。
+
+| 環境変数 | 値 |
+|---|---|
+| `GOOGLE_OAUTH_CLIENT_ID`、`GOOGLE_OAUTH_CLIENT_SECRET` | Google Cloud の OAuth クライアント |
+| `AICA_CALENDAR_TOKEN_KEY` | 乱数(32 バイト以上。`python -c "import secrets; print(secrets.token_hex(32))"`)。ほかの鍵と使い回さない |
+| `AICA_PUBLIC_URL` | `https://<名前>.onrender.com`(LINE と同じ値。Google から戻る URL になる) |
+
+## Google カレンダー **【運営者】**
+
+本人の Google カレンダーをつなげるようにする手順です。設計は [google-calendar.md](../design/google-calendar.md)。今はテストユーザーだけに開きます。
+この手順は、公式の文書から書いたものです。本物の Google では、まだ試していません。
+
+### つなぐ
+
+1. Google Cloud のプロジェクトで、API を 2 つ有効にする: `calendar-json.googleapis.com` と `calendarmcp.googleapis.com`。課金アカウントは付けない
+2. OAuth の同意画面を作る
+   - ユーザーの種類は「外部」、公開の状態は「テスト」のまま。「公開」は押さない(アプリの確認が要るため)
+   - 試す人の Google アカウントを、テストユーザーに足す
+   - スコープは次の 3 つだけ。`calendar`(全部の権限)は足さない
+     - `https://www.googleapis.com/auth/calendar.calendarlist.readonly`
+     - `https://www.googleapis.com/auth/calendar.events.freebusy`
+     - `https://www.googleapis.com/auth/calendar.events`
+3. OAuth 2.0 クライアントを作る
+   - 種類は「ウェブ アプリケーション」。「Use this client for an AI-powered agent」にチェックを入れる
+   - 承認済みのリダイレクト URI: `https://<名前>.onrender.com/calendar/callback`。手元でも試すなら `http://127.0.0.1:8030/calendar/callback`
+4. Render の `aica` の「Environment」に、上の表の 4 つを入れる。`aica-voice` には入れない
+5. 「Manual Deploy」する。規約とポリシーの版が上がっているので、次に開いた人から、同意を取り直す
+6. テストユーザーで確かめる
+   - 公開 URL →「プロフィール」→「Google カレンダーをつなぐ」→ 許可 →「つなぎました」
+   - トークで空き時間を聞く。案を 1 件「カレンダーに入れる」、もう 1 件「やめる」。Google カレンダーに 1 件だけ入ったことを見る
+   - 「接続を外す」。Google アカウントの「接続」の画面からも aica が消えたことを見る
+
+### 使っている間
+
+- **接続は 7 日で切れます。** 公開の状態が「テスト」の間の、Google の決まりです。本人には「つなぎ直してください」と出ます
+- 呼び出しは 1 日 5,000 回までです。失敗も数えます。Google Cloud の「割り当て」か、Render の「Logs」の `カレンダーの …` の行で見ます
+- 止めるときは、`GOOGLE_OAUTH_CLIENT_ID` を消して起動し直します。画面から消え、相談は今までどおり動きます。
+  つないだ人のデータは残り、本人は「接続を外す」で消せます。**この間は Google に取り消しを送れません**
+
+### 鍵が漏れたとき
+
+| 漏れたもの | すること |
+|---|---|
+| `GOOGLE_OAUTH_CLIENT_SECRET` | Google Cloud でシークレットを作り直し、Render に入れ直す。前のシークレットを無効にする |
+| `AICA_CALENDAR_TOKEN_KEY` だけ | 新しい値に替える。前のトークンは開けなくなり、全員がつなぎ直しになる |
+| 鍵とディスクの両方(トークンが読める) | Google Cloud で OAuth クライアントを消す(出したトークンが使えなくなるはず。試していない)。クライアントと鍵を作り直し、つないだ人に知らせる |
+
 ## 相談の版を入り口ごとに切り替える **【運営者】**
 
 相談の版を、入り口ごとに環境変数を変えて会話の層の新しい版へ移します([ADR-0011](../adr/0011-conversation-layer.md)、
@@ -429,7 +477,7 @@ LINE 公式アカウントもつなぐときに足すものです(README の「L
 - API キーは Render の環境変数にだけ置き、image にも リポジトリにも入れません(`.dockerignore` が `.env` を外す)
 - ブラウザに渡すのは、匿名ユーザーIDの Cookie(HttpOnly)と、音声相談の部屋に入る数分だけの LiveKit の接続トークンです。
   LLM はすべてサーバーから呼びます
-- 事業者の MCP サーバー(Web プロセスの子プロセスと、音声ワーカー向けの HTTP の口)は、Web のコンテナで親の環境変数を受け取ります。
+- 事業者の MCP サーバー(Web プロセスの子プロセスと、音声ワーカー向けの HTTP の口)は、Web のコンテナで親の環境変数を受け取ります。Google カレンダーの 3 つだけは渡しません。
   音声ワーカーは別サービスで、`render.yaml` に書いた環境変数だけを持ちます(`OPENAI_API_KEY` は持たない)
 - 音声ワーカー向けの事業者の口(`AICA_PROVIDER_PORT`)は Render の private network にだけ開き、`AICA_INTERNAL_KEY` を付けない要求には
   401 を返します。鍵が無ければ、その口は開きません
@@ -598,6 +646,7 @@ LINE 公式アカウントもつなぐときに足すものです(README の「L
 | `/app/data/line_checkpoints.db` | 会話 | 本人が「すべて消す」。履歴書を消すと、その前の会話も消える |
 | `/app/data/state.json`、`provider_*.db` | プロフィール(希望、経歴、履歴書の読み取り結果、保存した求人、応募) | 本人が消す、「すべて消す」 |
 | `/app/data/voice-resume/` | 本番では書かない。`VOICE_RESUME_WRITE_FILES` を付けないと、音声相談の下書きと文字起こしをファイルに書き出さない(下書きは `state.json` に入る) | - |
+| `/app/data/calendar.db` | つないだ人だけ: Google の接続用のトークン(暗号)と、予定の案 | 「接続を外す」、「すべて消す」。使わなくなった人は 180 日、予定の案は 30 日 |
 | `/app/data/costs.jsonl` | 匿名ユーザーIDごとの費用 | 消さない(上限を逃れられないように) |
 | `/app/data/quota.json` | 当日のターン数と、当日の接続元の IP | 日付(日本時間)が変わった後、最初にターンかプロフィールの書き込みがあったときに書き直されて消える(それまではファイルに残る) |
 | Render のアクセスログ | 要求のパス、時刻、接続元など | Render の保存の期間による(不明。Render の設定と規約で確かめる) |

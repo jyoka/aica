@@ -1,13 +1,14 @@
 """本人の同意(docs/design/privacy.md の 3.6。task 214)。
 
-同意は 3 つ。
+同意は 4 つ。
 - terms: 使い始める(利用規約とプライバシーポリシー、外国にある事業者への提供)。Web は最初にトークを開いたとき、LINE は最初の発言の前か、
   LIFF の画面(音声相談、履歴書の読み込み、ゲーム)を最初に開いたとき(task 239。音声と履歴書は、それぞれの同意と 1 つの画面で示す)
 - resume: 履歴書のファイルを送る直前
 - voice: 音声相談を始める直前
+- calendar: Google カレンダーをつなぐ直前(Web だけ。設定があるときだけ示す)
 
 記録は事業者の状態(state.json)の本人の行の consents に、{kind: {"version": {"terms": "1.0", "privacy": "1.0"}, "at": ISO の時刻}}。
-版は line_runtime.legal の TERMS_VERSION と PRIVACY_VERSION。どちらかが上がったら 3 つとも取り直す(記録の版が今の版と違えば、
+版は line_runtime.legal の TERMS_VERSION と PRIVACY_VERSION。どちらかが上がったらどれも取り直す(記録の版が今の版と違えば、
 同意していない扱い)。同意は人(匿名ID、LINE のユーザーID)ごとに 1 つで、/dev のシナリオユーザー(「匿名ID:シナリオユーザー」)は
 匿名IDの行の同意を見る。画面と LINE は版を tag()(例 "terms=1.0;privacy=1.0")で送り返す。示した版が今の版と違えば記録しない
 (示していない文言への同意を残さない)。
@@ -20,12 +21,13 @@
 from __future__ import annotations
 
 from line_runtime import config, legal
+from line_runtime.gcal import service as gcal_service
 from provider_mcp import retention
 from provider_mcp.data import State
 from resume_intake import config as resume_config
 from voice_resume import config as voice_config
 
-KINDS = ("terms", "resume", "voice")
+KINDS = ("terms", "resume", "voice", "calendar")
 KEY = "consents"
 
 # ----------------------------- 文言(設計の 3.6 の下書きを、版 1.0 の規約とポリシーに合わせたもの) -----------------------------
@@ -83,6 +85,16 @@ def texts(channel: str = "web") -> dict[str, dict]:
              f"{_company(voice_config.PROVIDER)} は学習には使わないとされています。録音は保存しません。"),
             "名前、住所などは話さないでください。話した電話番号などは、自動では伏せません。"],
             "points": [], "strong": "", "button": "同意して始める"},
+        "calendar": {"title": "Google カレンダーをつなぐ前に", "paragraphs": [
+            "aica が、あなたの Google カレンダーの空いている時間を調べ、あなたが承認した予定を入れられるようにします。"],
+            "points": [
+                "aica が調べるのは、空いている時間と、それに要るあなたのアドレスだけです。予定の題や場所は見ません",
+                "予定を入れるのは、トークの「カレンダーに入れる」をあなたが押したときだけです",
+                f"空いている時間と予定の案は、返事を作るために米国の {_company(config.PROVIDER)} に送ります。入れる予定は、米国の Google に送ります",
+                "接続のための情報は、暗号にして aica に保存します。プロフィール画面で、いつでも接続を外せます"],
+            "strong": ("次に出る Google の画面では、「すべてのカレンダーの予定の表示と編集」の許可を求めます。予定を入れるのに、Google がこの広い許可を"
+                       "求めるためです。aica が使うのは、上に書いた範囲だけです。"),
+            "button": "同意して Google の画面へ"},
     }
 
 
@@ -96,6 +108,7 @@ MISSING = {
     "terms": "始める前の同意がまだです。トーク画面を開き直して、「同意して始める」を押してください。",
     "resume": "履歴書を送る前の同意がまだです。「同意してファイルを選ぶ」を押してから選んでください。",
     "voice": "音声相談の前の同意がまだです。「同意して始める」を押してから始めてください。",
+    "calendar": "Google カレンダーをつなぐ前の同意がまだです。プロフィール画面から、もう一度つないでください。",
 }
 MISSING_LINE_TERMS = "始める前の同意がまだです。この画面を開き直すか、LINE のトークで「同意して始める」を押してから使ってください。"
 STALE = "同意の内容が新しくなりました。もう一度ご確認ください。"
@@ -144,7 +157,8 @@ def record(state: State, user_id: str, kind: str, shown: str) -> bool:
 
 def view(state: State, user_id: str, channel: str = "web") -> dict:
     """画面に渡す同意の状態と文言: {version, needed: [まだの kind…], texts, links}。"""
-    return {"version": tag(), "needed": [k for k in KINDS if needed(state, user_id, k)], "texts": texts(channel),
+    kinds = [k for k in KINDS if k != "calendar" or gcal_service.configured()]
+    return {"version": tag(), "needed": [k for k in kinds if needed(state, user_id, k)], "texts": texts(channel),
             "links": links()}
 
 

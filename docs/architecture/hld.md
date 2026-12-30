@@ -91,7 +91,7 @@ LINE のチャネルは、設定(`LINE_CHANNEL_SECRET`、`LINE_CHANNEL_ACCESS_TO
 | エージェントか音声アドバイザーが、その事実を読むか、会話から記録するか | 上の関数を事業者のツール(`provider_mcp/server.py`)にする | `recommend_jobs`、`set_search_track` |
 | 会話の進め方、聞く順、言い方か | 事業者の Prompt か playbook(`provider_mcp/prompts/`、`provider_mcp/playbooks/`) | 再訪の挨拶、相談の掘り下げ方 |
 | 画面、HTTP の API、Cookie、ターン数の上限、費用台帳、会話の保存、返信の描画、イベントの入力の文言か | LINE 側(`line_runtime/`)。事業者の状態が要るときは事業者の関数を直接呼んでよい | プロフィールの API、LIFF 画面、`render`、`event_input` |
-| 事業者の事実ではない外の情報(web 検索、相場)か | 境界の外。使うエージェントの側のツールにする | `web_research`、`wage_average` |
+| 事業者の事実ではない外の情報(web 検索、相場)か | 境界の外。使うエージェントの側のツールにする | `web_research`、`wage_average`、`check_calendar_availability`(本人の Google カレンダー。4.12) |
 
 - 1 つの機能が両方にまたがるときは、業務の規則を事業者側の関数に置き、LINE 側はそれを呼ぶだけにします。
   たとえばプロフィールの API は LINE 側にありますが、保存してよい値の決まりは `provider_mcp/profile.py` と `logic` にあります
@@ -128,6 +128,7 @@ flowchart LR
     cartesia[("Cartesia<br/>読み上げ")]
     cdn[("jsDelivr<br/>LiveKit の JS")]
     fonts[("Google Fonts<br/>ゲームの字体")]
+    gcal[("Google<br/>OAuth、公式の Calendar MCP")]
 
     seeker -- "トーク、履歴書、プロフィール" --> aica
     lineu -- "トーク" --> lineapi
@@ -143,6 +144,8 @@ flowchart LR
     aica -- "求人の意味検索の問い" --> openai
     aica -- "音声" --> deepgram
     aica -- "読み上げる文" --> cartesia
+    seeker -- "カレンダーの許可(つなぐ人だけ)" --> gcal
+    aica -- "空き時間、承認した予定(本人のトークン)" --> gcal
 ```
 
 - 状態の正本は手元の `data/` です。事業者の状態は `data/state.json`、会話は `data/line_checkpoints.db` にあります
@@ -193,6 +196,7 @@ flowchart TB
         agent["エージェント<br/>agent.py(LangChain create_agent)"]
         ledger["費用台帳<br/>ledger.py"]
         intake["履歴書の読み取り<br/>resume_intake/"]
+        cal["Google カレンダー<br/>gcal/"]
         arcadeai["ゲームの AI と書類の写し<br/>resume_arcade/(決まりは resume_lines/)"]
     end
 
@@ -220,6 +224,7 @@ flowchart TB
         links[("provider_accounts.db<br/>ログイン、nonce、連携の表")]
         ckpt[("line_checkpoints.db<br/>会話")]
         files[("costs.jsonl、quota.json<br/>voice-resume/")]
+        caldb[("calendar.db<br/>暗号にしたトークン、予定の案")]
     end
 
     talk --> core
@@ -250,6 +255,10 @@ flowchart TB
     accts --> links
     rt --> ckpt
     ledger --> files
+    agent -- "空き時間、予定の案" --> cal
+    server -- "接続、承認、切断" --> cal
+    cal --> caldb
+    cal -- "Streamable HTTP" --> gmcp[("Google の Calendar MCP")]
     quota --> files
     worker --> advisor
     advisor --> vprovider
@@ -274,6 +283,7 @@ flowchart TB
 | エージェント(`agent.py`) | LINE の共通ルールと事業者の Prompt で会話し、`LineReply` を返す | 何も書かない。事業者のツールを呼ぶだけ |
 | 事業者の MCP サーバー(`provider_mcp/`) | 求人、ユーザーの状況、プロフィール、雇用区分、playbook、会話の結果。LLM を使わない | 事業者の状態 |
 | 履歴書の読み取り(`resume_intake/`) | 履歴書のファイルを Resume Draft にする | 何も書かない(CLI とサンプルの検証だけ `data/resume_intake/` に書く) |
+| Google カレンダー(`line_runtime/gcal/`) | 本人の Google カレンダーの接続、空き時間、予定の案、承認後の作成(4.12)。Google 公式の MCP を、本人のトークンで呼ぶ | `data/calendar.db`、本人が承認した予定(Google のプライマリカレンダー) |
 | ゲームの AI(`resume_arcade/`) | ゲームの段ごとの指示の文と出力の形、LLM の呼び出し、事実の確かめ、書類の Markdown を Resume Draft に写す(4.11) | 何も書かない |
 | 書類の行の決まり(`resume_lines/`) | 数字の検出(日付は数えない)、数字の空欄、事実の確かめ。ほかのパッケージに依存しない | 何も書かない |
 | 音声ワーカー(`voice_resume/`) | LiveKit の部屋で音声アドバイザーと話す。下書きを作り、結果をトークへ返す | 事業者の状態(事業者のツール経由)。`data/voice-resume/` は開発で `VOICE_RESUME_WRITE_FILES=1` のときだけ |
@@ -525,7 +535,7 @@ sequenceDiagram
   「データを見る」に出て、トークで言い直すと、トークの AI が `update_career_card` で直します。「すべて消す」で、ほかと一緒に消えます
   (事業者の状態の 1 人の行に入るため)
 - 会話の途中で変えたら、次の本人のターンの直前に「知らせ」としてエージェントに渡します(画面の履歴には出しません)
-- 「すべて消す」は会話を消してから事業者の状態を消します。同じ Cookie のシナリオユーザーの分も消します。
+- 「すべて消す」は、Google カレンダーの接続、会話、事業者の状態の順に消します。同じ Cookie のシナリオユーザーの分も消します。
   ターン数の上限の数は消しません。費用台帳は、その人の行のユーザーIDを `deleted` に置き換え、金額とトークン数は残します
 - 「データを書き出す」(`GET /api/profile/export`)は、本人の保存内容(プロフィール、事業者の状態の行、連携、会話、費用台帳の行)を
   1 つの JSON のファイルで返します。範囲は「すべて消す」と同じです([privacy.md](../design/privacy.md) の 3.7)
@@ -571,6 +581,7 @@ flowchart LR
 | `data/provider_summaries.db` | 状況の要約: 会員 1 人 1 行(4.9) | 要約のバッチ(`python -m provider_mcp.summarize`)、最初に要約が無いときの準備 | バッチのたびに全員分を置き換える |
 | 旧い名前のファイル、JSON のキー、SQLite の列 | 新しい名前に移すまでの本番のデータ。起動のときに `provider_mcp.legacy` が `AICA_LEGACY_PREFIX` の接頭辞の名前を移す。移せないとき、空のデータで動き始めそうなときは起動を止める。手順は [docs/deploy/render.md](../deploy/render.md#旧い名前からの移行) | Web プロセス、コンテナの起動 |
 | `data/provider_accounts.db` | 事業者の会員のログイン(パスワードはハッシュ)、nonce、bot が出した linkToken(nonce と linkToken はハッシュ)、連携の表(4.10) | Web サーバー(事業者のログイン、アカウント連携)、`State.reset` と `State.reset_user`(シナリオの連携を写す、外す)、最初に作るとき(fixtures の会員のログインとシナリオの連携) | 連携の解除、「すべて消す」、LINE の「データを消す」、使われなくなった人の掃除(180 日)、開発者画面のシナリオの開始(写し元の連携に戻す) |
+| `data/calendar.db` | Google カレンダーの接続(リフレッシュトークンと本人のアドレスを暗号にしたもの)と、予定の案(題、日時、場所、状態、作った予定の event ID) | Web サーバー(`gcal/store.py`) | 「接続を外す」、「すべて消す」、使われなくなった人の掃除(180 日)。予定の案は 30 日(作った予定は event ID と日時だけを残す)。Google に入れた予定は残る |
 
 `data/` と `evals/results/` は `.gitignore` に入っています。
 
@@ -1012,6 +1023,39 @@ sequenceDiagram
   task 247)。下書きの画面、要約、プロフィール、「すべて消す」はゲームの下書きと同じです。空欄には、数字の空欄のほかに言葉の空欄
   (`[どうなったか ← 言葉を入れる]`)があります
 
+### 4.12 Google カレンダー
+
+本人が Web のプロフィール画面でつないだときだけ動きます。設計と理由は [google-calendar.md](../design/google-calendar.md) です。
+
+```mermaid
+sequenceDiagram
+    participant P as 本人(トーク画面)
+    participant S as Web サーバー
+    participant A as エージェント
+    participant C as gcal(ランタイム)
+    participant G as Google の Calendar MCP
+
+    P->>S: 「7 日の 10 時に面接を入れて」
+    S->>A: ターン
+    A->>C: check_calendar_availability
+    C->>G: suggest_time(本人のトークン)
+    G-->>C: 空いている時間
+    C-->>A: 始まりと終わりだけ
+    A->>C: propose_calendar_event
+    C-->>A: 案を保存した(予定はまだ無い)
+    A-->>P: 返信 + 予定の案のカード
+    P->>S: 「カレンダーに入れる」
+    S->>C: approve(LLM を通らない)
+    C->>G: create_event(プライマリ、1 件)
+    C-->>P: 「Google カレンダーに入れました。」
+```
+
+- エージェントの道具は、空き時間を見る `check_calendar_availability` と、案を出す `propose_calendar_event` の 2 つだけです。
+  つないでいない人のターンでは、道具も案内も渡しません(つなぐ前と同じプロンプト)
+- 予定を作る口は `POST /api/calendar/proposals/{id}/approve` だけです。「やめる」では何も書きません
+- カレンダーが失敗しても、相談のターンは続きます。本人に見せる一文は、モデルに任せず、コードが返信に足します
+- LINE のトークでは使えません。「カレンダー連携」と送ると、Web の URL を案内します
+
 ## 5. 責任の分担
 
 LINE 側と事業者側のどちらに置くかは 1.1 で決めます。この章は、LLM とコードの分担です。
@@ -1097,7 +1141,7 @@ LLM に事業者の Prompt で守らせ、評価がコードで確かめる規�
   会話に保存し、LLM のプロバイダに送ります。aica はどれも使わないので、伏せた後の文だけが LLM にも会話の保存にも届きます。
   伏せたときは、画面が本人の吹き出しの下に「電話番号などは送らないようにしました」と出します。氏名はコードでは見分けられないので伏せません
 - system prompt に LINE のユーザーIDを載せません。ツールの `line_user_id` には `me` を入れさせ、`PinUserMiddleware` が会話のユーザーに置き換えます。
-  事業者のツールの結果にもユーザーIDは入りません
+  事業者のツールの結果にもユーザーIDは入りません。ツールのエラーの文には置き換えた後の引数が載ることがあるので、`PinUserMiddleware` が ID を除きます
 - 音声アドバイザーの調べもの(`web_research`、`research_company`、`wage_average` の web の分)は、問いに電話、メールか、住所の形があれば、
   調べずに断ります(`has_pii`、`looks_like_address`)。問いは Anthropic(既定)を通って検索エンジンにも届くからです。
   問いは LLM が書くので、トークと違い、住む言葉が無くても番地まである住所の形(`みほん町552`)で断ります。番地の無い地名(`新宿三丁目のカフェ`)は調べます。
@@ -1149,9 +1193,10 @@ LLM に事業者の Prompt で守らせ、評価がコードで確かめる規�
 | LINE: 同意の前に LIFF の画面(音声相談、履歴書の読み込み、ゲーム)を開いたとき | その画面で、トークと同じ要点とリンクと「同意して始める」を出し、押したらそのまま使わせる。音声相談と履歴書は、その同意も同じ画面で示し、1 回押せば両方を記録する。トークでは同意を求め直さず、次の会話を挨拶から始める(push はしない。task 239) |
 | 履歴書のアップロード | ファイルを選ぶ直前に、追加の説明と「同意してファイルを選ぶ」(初回だけ) |
 | 音声相談 | シートを開く直前に、追加の説明と「同意して始める」(初回だけ) |
+| Google カレンダー | Google の画面へ行く直前に、追加の説明と「同意して Google の画面へ」(初回だけ。Web だけ) |
 
-- 同意は事業者の状態の本人の行に `consents: {terms|resume|voice: {version, at}}` として残します。`version` は規約とポリシーの版
-  (`line_runtime.legal`)です。どちらかの版が上がったら、3 つとも取り直します
+- 同意は事業者の状態の本人の行に `consents: {terms|resume|voice|calendar: {version, at}}` として残します。`version` は規約とポリシーの版
+  (`line_runtime.legal`)です。どちらかの版が上がったら、どれも取り直します
 - 同意は人ごとです。開発者画面のシナリオユーザーは、同じブラウザの匿名ユーザーの同意を見ます
 - 画面は示した版を送り返し、今の版と違えば記録しません(示していない文言への同意を残さない)
 - 同意の前は、LLM のプロバイダに何も送らず、本人のデータを足しません。ターン(`turn.accept`)、履歴書の読み取り、音声相談のトークン、
@@ -1184,7 +1229,9 @@ LLM に事業者の Prompt で守らせ、評価がコードで確かめる規�
 
 - 外のサービスのキー(`ANTHROPIC_API_KEY`、`OPENAI_API_KEY`、`LIVEKIT_*`、`DEEPGRAM_API_KEY`、`CARTESIA_API_KEY` など)は
   リポジトリ直下の `.env` に置きます。git には入れません
-- 事業者の MCP サーバーの子プロセスは、親の環境変数をすべて受け取ります
+- 事業者の MCP サーバーの子プロセスは、親の環境変数を受け取ります。Google カレンダーの 3 つ(下)だけは渡しません
+- Google の OAuth クライアント(`GOOGLE_OAUTH_CLIENT_ID`、`GOOGLE_OAUTH_CLIENT_SECRET`)と、トークンを暗号にする鍵(`AICA_CALENDAR_TOKEN_KEY`)も `.env` に置きます。
+  鍵とデータの両方が漏れると、つないだ人のカレンダーに届きます
 - ブラウザに渡すのは、LiveKit の部屋ごとの接続トークン(有効期限 5 分)だけです
 - LINE のチャネルシークレットとチャネルアクセストークン(`LINE_CHANNEL_SECRET`、`LINE_CHANNEL_ACCESS_TOKEN`)も `.env` に置きます
 - LINE のユーザーIDを作る鍵(`AICA_ID_KEY`)も `.env` に置きます。漏れると、userId を知っている人が `l-…` を作れます。
@@ -1193,6 +1240,19 @@ LLM に事業者の Prompt で守らせ、評価がコードで確かめる規�
 - 音声ワーカーから Web サーバーへの `POST /api/voice/result` と `POST /api/voice/session` は、Cookie ではなく内部の鍵 `AICA_INTERNAL_KEY`
   (`Authorization: Bearer`)で守ります。鍵が無い、違う、サーバーに設定が無いときは 401 です。音声相談の設定(`LIVEKIT_*`)があるのに
   鍵が無い、短いときは、Web サーバーも音声ワーカーも起動で止まります(結果が届かないまま相談だけ進むのを防ぐ)
+
+### Google カレンダー
+
+- 本人のトークンで届く範囲は、aica が使う範囲より広いです。`calendar.events` は、すべてのカレンダーの予定を見る、作る、直す、消すことができます。
+  そこで、コードの側で絞ります
+  - 呼べる道具は `list_calendars`、`suggest_time`、`create_event` の 3 つです。ほかは `gcal/mcp.py` が断ります
+  - エージェントに見せるのは、空いている時間の始まりと終わりだけです。`list_events`、`search_events`、`get_event` は、道具の一覧にも出しません
+  - `create_event` は、本人がボタンを押した API からだけ呼びます。エージェントが間違えても、だまされても、できるのは案を出すことまでです
+- リフレッシュトークンは、人ごとに暗号にして `data/calendar.db` に置きます。鍵は環境変数で、データとは別の所です。
+  アクセストークンはメモリだけです。どちらも、ログ、LLM の入力、画面、「データを書き出す」に出しません
+- つなぐ手続きは、始めたブラウザの Cookie の本人と、1 回だけ使える `state` と PKCE で確かめます。ほかの人が作った URL では、つながりません
+- 「接続を外す」「すべて消す」、180 日の掃除で、トークンを先に手元から消し、その後に Google へ取り消しを送ります。送れなくても、aica からはもう呼べません
+- 認可コードが付く `/calendar/callback` は、アクセスログからクエリを外します(`log_policy.hide_secret_queries`)
 
 ### LLM の出力と外のデータ
 
@@ -1326,6 +1386,7 @@ flowchart TB
 | ハブ | ゲームを選ぶ LIFF 画面(`/liff/arcade`) | トップ |
 | 簡易分析 | AI を使わずに、ブラウザの中の判定でゲームを進める形。画面には「オフライン：AIを使わない簡易分析」と出す | オフラインモード |
 | 遊びの番号 | ゲームの 1 回の遊び(`POST /api/arcade/start` が返す乱数)。AI の回数と保存をこれに結びつける | セッション |
+| 予定の案 | エージェントが出す、Google カレンダーに入れる予定の下書き。本人が「カレンダーに入れる」を押すまで、予定は無い(4.12) | 仮予定、予定の提案 |
 
 ### 会話
 

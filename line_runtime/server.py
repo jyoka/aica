@@ -76,6 +76,11 @@ Web は最初にトークを開いたとき(/api/talk/open が consent を返し
 _require_consent、_profile_writer)。消す口(プロフィールの各項目、「すべて消す」、LINE の「データを消す」)と見る口は同意の前もできる。
 版が上がったら取り直す。
 
+Google カレンダー(task 452。line_runtime.gcal、docs/design/google-calendar.md): 設定(GOOGLE_OAUTH_*、AICA_CALENDAR_TOKEN_KEY)が
+あるときだけ、Web のプロフィール画面からつなげる(POST /api/calendar/connect → Google の画面 → GET /calendar/callback)。
+本人は Cookie の匿名ID。トークの AI は空き時間を見て予定の案を出すだけで、予定を作るのは、本人が案の「カレンダーに入れる」を
+押したとき(POST /api/calendar/proposals/{id}/approve)だけ。LINE では「カレンダー連携」に Web の URL を案内する。
+
 利用規約とプライバシーポリシー(task 207): GET /legal/terms と GET /legal/privacy。原文は docs/legal/ の Markdown で、
 line_runtime.legal が HTML にする。Cookie を発行も要求もしない。トーク画面と LIFF 画面の下から開ける(legal.footer_html)。
 
@@ -135,7 +140,8 @@ from line_runtime import (
     turn,
 )
 from line_runtime.arcade_reply import arcade_reply
-from line_runtime.log_policy import quiet_sdk_loggers
+from line_runtime.gcal import service as gcal_service
+from line_runtime.log_policy import hide_secret_queries, quiet_sdk_loggers
 from line_runtime.quota import (
     DailyQuota,
     daily_limit,
@@ -322,6 +328,7 @@ class EventIn(BaseModel):
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     config.load_env()
+    hide_secret_queries()
     line_channel.check_id_key()  # LINE の設定があるのに AICA_ID_KEY が無い・短ければ、ここで止める
     line_channel.check_internal_key()  # 音声相談の設定があるのに AICA_INTERNAL_KEY が無い・短ければ、ここで止める
     app.state.quota = DailyQuota(daily_limit(), config.DATA_DIR / "quota.json", ip_limit=ip_limit(),
@@ -334,7 +341,8 @@ async def lifespan(app: FastAPI):
     app.state.line_forget_asks = {}  # LINE のユーザー → 「データを消す」の確かめ(番号、期限の monotonic 秒)。1 回だけ使える
     app.state.line_voice_rooms = {}  # LIFF から始めた音声相談の部屋 → (LINE の userId, 始めた時刻)。結果を push する宛先。メモリだけ
     app.state.fake_line = fake_line.FakeLinePlatform()  # 開発者画面から試す、Web の匿名ユーザーのアカウント連携の LINE の役
-    async with LineRuntime() as rt:
+    app.state.calendar = calendar_service()
+    async with LineRuntime(**({"calendar": app.state.calendar} if app.state.calendar.available else {})) as rt:
         app.state.rt = rt
         app.state.purge_lock = asyncio.Lock()  # 起動時・定期・内部の口の掃除を重ねない
         await _purge_logged()  # 起動時の掃除(落ちても起動は止めない)
@@ -347,12 +355,19 @@ async def lifespan(app: FastAPI):
                 await daily
 
 
+def calendar_service() -> gcal_service.CalendarService:
+    """本人の Google カレンダー(テストでは偽物の Google に差し替える)。設定が無くても作る(前につないだ分を消せるように)。"""
+    svc = gcal_service.from_env(config.DATA_DIR, line_channel.public_url(), os.environ.get("LINE_SIM_PORT", "8030"))
+    svc.consented = lambda user_id: not consent.needed(state, user_id, "calendar")
+    return svc
+
+
 async def _purge() -> dict:
     """期間で消す掃除(line_runtime.purge)。この Web プロセスの中で、ユーザーごとに user_lock を取って消す。"""
     async with app.state.purge_lock:
         return await purge.purge(app.state.rt, state, scenario_users=_scenario_users(),
                                  unread_uploads=app.state.unread_uploads, voice_ready=app.state.voice_ready,
-                                 remove_files=_remove_voice_files)
+                                 remove_files=_remove_voice_files, calendar=app.state.calendar)
 
 
 async def _purge_logged() -> None:
@@ -589,15 +604,16 @@ async def talk_history(request: Request):
         conv = await rt.conversation(user_id)
     for t in conv["turns"]:
         turn.track_status(state, user_id, t["bot"])
+        app.state.calendar.overlay(user_id, t["bot"])
     return {"thread": conv["thread"], "turns": conv["turns"], "search_track": logic.search_track(state.user(user_id))}
 
 
 class ConsentIn(BaseModel):
-    kind: Literal["terms", "resume", "voice"]
+    kind: Literal["terms", "resume", "voice", "calendar"]
     version: str = Field(..., max_length=200)  # 画面が示した版(consent.tag)
     user_id: str | None = None  # LIFF 画面だけが使う(本人の確かめ)。Web は Cookie で決める
-    # 使い始める同意と同じ画面で示し、一緒に記録する同意(LIFF 画面の履歴書と音声相談。task 239)
-    also: Literal["resume", "voice"] | None = None
+    # 使い始める同意と同じ画面で示し、一緒に記録する同意(LIFF 画面の履歴書と音声相談。task 239。Web で同意が失われた後のカレンダー)
+    also: Literal["resume", "voice", "calendar"] | None = None
 
     @model_validator(mode="after")
     def _also_with_terms(self):
@@ -698,7 +714,7 @@ async def start_scenario(scenario_id: str, request: Request):
 def _deps(request: Request) -> turn.TurnDeps:
     """1ターンの受け付けに使うもの。state は要求のたびに読む(テストが server.state を差し替える)。"""
     return turn.TurnDeps(state=state, quota=app.state.quota, rt=app.state.rt, unread_uploads=app.state.unread_uploads,
-                         ip=_client_ip(request))
+                         ip=_client_ip(request), calendar=app.state.calendar)
 
 
 @app.post("/api/event")
@@ -991,6 +1007,8 @@ def _line_kind(e: dict) -> str | None:
         text = str(msg["text"])
         if text.strip() == consent.texts("line")["terms"]["button"]:  # 「同意して始める」を文で送った: 発言にしない
             return "consent"
+        if text.strip() == line_channel.CALENDAR_TEXT and app.state.calendar.available:  # 設定が無ければ、ふつうの発言
+            return "calendar"
         return line_channel.link_command(text) or line_channel.data_command(text) or "message"
     if e.get("type") == "message" and msg.get("type") == "sticker" \
             and any(m.on_layer(state, line_channel.line_user(src["userId"])) for m in (career_session, baito_session)):
@@ -1057,6 +1075,10 @@ async def _line_messages(api: line_channel.LineApi, line_uid: str, uid: str, kin
     (データを見る、消す、連携の解除は同意の前もできる)。ほかは会話のターン(返すものが無ければ None)。"""
     if kind in ("view_data", "forget_data", "forget_confirm", "forget_cancel"):
         return await _line_data(uid, kind, e)
+    if kind == "calendar":  # Web の画面の案内だけ(LLM を呼ばず、本人のデータも読み書きしない)
+        base = line_channel.public_url()
+        guide = line_channel.CALENDAR_GUIDE.format(url=base) if base.startswith("https://") else line_channel.CALENDAR_OFF_TEXT
+        return line_channel.texts(guide)
     if kind == "consent":
         return await _line_consent(uid, e)
     if kind in ("follow", "message", "sticker", "link") and consent.needed(state, uid, "terms"):
@@ -1213,7 +1235,7 @@ async def _line_turn(uid: str, kind: str, e: dict) -> tuple[dict | None, str | N
         new = not talk_continues(conv) and not (kind == "message" and turn.answers_last_question(conv, text, clock()))
     try:
         t = turn.accept(deps, uid, event, text, None, new_conversation=new, channel="line",
-                        features=line_channel.liff_features())
+                        features=line_channel.liff_features() + (("calendar",) if app.state.calendar.available else ()))
     except turn.BadTurn:
         return None, None
     try:
@@ -1346,6 +1368,8 @@ def _profile_view(user_id: str) -> dict:
     for d in v["arcade_drafts"]:
         d["view_url"] = arcade.draft_url(user_id, d["id"])
     v["arcade_url"] = arcade.game_url(user_id)  # 「ゲームで書類を作る」(ハブ)
+    if cal := app.state.calendar.view(user_id):  # Google カレンダー(設定があるか、つないでいるときだけ)
+        v["calendar"] = cal
     return v
 
 
@@ -1473,7 +1497,8 @@ async def profile_unsave(job_id: str, request: Request):
 
 # 「データを書き出す」のファイルの説明(ファイルの先頭に入れる)
 EXPORT_ABOUT = ("aica が保存している、あなたのデータです。profile はプロフィール画面と同じ内容、stored は保存しているそのままの形、"
-                "conversations はこれまでの会話(最後のやりとりから 30 日まで残ります)、costs は AI を使った費用の記録です。")
+                "conversations はこれまでの会話(最後のやりとりから 30 日まで残ります)、costs は AI を使った費用の記録、calendar は Google カレンダーの接続"
+                "(接続のための秘密の値は入りません)と予定の案です。")
 
 
 @app.get("/api/profile/export")
@@ -1490,7 +1515,8 @@ async def profile_export(request: Request):
                 "user_id": user_id, "profile": _profile_view(user_id),
                 "stored": await asyncio.to_thread(profile.stored, state, user_id),
                 "conversations": await rt.conversations_of(user_id),
-                "costs": await asyncio.to_thread(rt.ledger.rows_of, user_id)}
+                "costs": await asyncio.to_thread(rt.ledger.rows_of, user_id),
+                "calendar": app.state.calendar.stored(user_id)}
     name = f"aica-data-{today(datetime.now(UTC))}.json"
     return JSONResponse(data, headers={"Content-Disposition": f'attachment; filename="{name}"', "Cache-Control": "no-store"})
 
@@ -1501,10 +1527,11 @@ async def profile_forget(request: Request):
     次に開くと初回訪問として始まる。会話数の上限の数は消さない(消すと上限を逃れられるため)。費用台帳は、その人の行の
     ユーザーIDを外す(金額とトークン数は残す。docs/design/privacy.md の 3.3)。
     同じ Cookie の /dev のシナリオ利用者(「匿名ID:シナリオユーザー」)の記録も、本人の記録なので一緒に消す。
-    会話を消してから事業者の状態を消す(会話を消す途中で失敗すれば何も消えておらず、事業者の状態を消すところで失敗しても
+    Google カレンダーの接続も外し、Google の側でも取り消す(入れた予定は Google カレンダーに残る)。
+    接続を外してから会話を消し、最後に事業者の状態を消す(会話を消す途中で失敗すれば何も消えておらず、事業者の状態を消すところで失敗しても
     続きを開ける会話は残っていない。どちらも、もう一度押せばやり直せる)。"""
-    await _forget_all(_owner(request))
-    return {"forgotten": True}
+    revoked = await _forget_all(_owner(request))
+    return {"forgotten": True} | ({} if revoked else {"calendar_revoke_failed": True})
 
 
 def _own_users(anon: str) -> list[str]:
@@ -1514,13 +1541,16 @@ def _own_users(anon: str) -> list[str]:
                    *(f"{anon}:{s}" for s in _scenario_users())})
 
 
-async def _forget_all(anon: str) -> None:
-    """すべて消す(Web のプロフィール画面と、LINE の「データを消す」の確かめ)。anon は本人のユーザーID(w-… か l-…)。"""
-    rt = app.state.rt
+async def _forget_all(anon: str) -> bool:
+    """すべて消す(Web のプロフィール画面と、LINE の「データを消す」の確かめ)。anon は本人のユーザーID(w-… か l-…)。
+    カレンダーの接続を Google の側で取り消せたか分からなければ False(aica の側は、どちらでも消えている)。"""
+    rt, revoked = app.state.rt, True
     users = _own_users(anon)  # どのユーザーも、進行中のターンが終わってから消す
     async with AsyncExitStack() as locks:
         for uid in users:
             await locks.enter_async_context(rt.user_lock(uid))
+        for uid in users:  # トークンを先に消す(消せなければ、何も消さずに 500。もう一度押せばやり直せる)
+            revoked = await app.state.calendar.forget(uid) and revoked
         for uid in users:
             await rt.forget(uid)
         out = profile.forget_all(state, anon)
@@ -1528,6 +1558,86 @@ async def _forget_all(anon: str) -> None:
     for uid in users:
         app.state.unread_uploads.pop(uid, None)
     _remove_voice_files(out["files"])
+    return revoked
+
+
+# ----------------------------- Google カレンダー(line_runtime.gcal) -----------------------------
+# どの口も本人は Cookie の匿名ID。Cookie は SameSite=Lax なので、ほかのサイトからの POST には付かず、Google から戻る GET には付く。
+# ターンの中の道具と交差しないよう、user_lock の中で動かす。LLM は呼ばず、会話数も使わない。
+
+
+def _calendar_or_503() -> gcal_service.CalendarService:
+    if not app.state.calendar.available:
+        raise HTTPException(503, "いまは Google カレンダーをつなげません。")
+    return app.state.calendar
+
+
+@app.post("/api/calendar/connect")
+async def calendar_connect(request: Request):
+    """「Google カレンダーをつなぐ」: 本人を送る Google の画面の URL を返す。カレンダーの同意がまだなら 403、
+    もうつないでいれば 409。「すべて消す」の途中に始めた接続が残らないよう、確かめるのも user_lock の中。"""
+    user_id, cal = _owner(request), _calendar_or_503()
+    async with app.state.rt.user_lock(user_id):
+        _require_consent(user_id, "terms", "calendar")
+        _admit(request, user_id)
+        try:
+            url = cal.start(user_id)
+        except gcal_service.CalendarProblem as e:
+            raise HTTPException(409, e.message) from None
+        retention.touch(state, user_id)
+    return {"url": url}
+
+
+@app.get(gcal_service.CALLBACK_PATH, response_class=HTMLResponse)
+async def calendar_callback(request: Request, state_: Annotated[str, Query(alias="state")] = "", code: str = "", error: str = ""):
+    """Google の画面から戻ってきた。このブラウザの本人が始めた接続(state)だけを受ける(ほかの人が作った URL を開かせて、
+    その人のカレンダーをつながせない)。code はログに出さない(log_policy.hide_secret_queries)。"""
+    user_id, cal = _owner(request), _calendar_or_503()
+    try:
+        async with app.state.rt.user_lock(user_id):
+            if not cal.consented(user_id):  # Google の画面にいる間に、版が上がった
+                raise gcal_service.CalendarProblem(consent.MISSING["calendar"])
+            message, status = await cal.finish(user_id, state_, code, error), 200
+    except gcal_service.CalendarProblem as e:
+        message, status = e.message, 400
+    body = f'<p>{escape(message)}</p><p><a href="/">トークに戻る</a></p>'
+    return HTMLResponse(_page("Google カレンダー", body, site="aica"), status_code=status,
+                        headers={"Cache-Control": "no-store", "Referrer-Policy": "no-referrer"})
+
+
+@app.delete("/api/profile/calendar")
+async def calendar_disconnect(request: Request):
+    """接続を外す: トークンと予定の案を消し、Google の側でも取り消す。取り消せたか分からなければ revoke_failed。"""
+    user_id = _owner(request)
+    async with app.state.rt.user_lock(user_id):
+        ok = await app.state.calendar.forget(user_id)
+    return _profile_view(user_id) | ({} if ok else {"calendar_revoke_failed": True})
+
+
+class CalendarAccountIn(BaseModel):
+    account: str = Field(max_length=320)
+
+
+@app.put("/api/profile/calendar/account")
+async def calendar_account(body: CalendarAccountIn, request: Request):
+    """本人のアドレスが 1 つに決まらなかったとき、本人が選んだもの(空き時間を見る先)。"""
+    user_id, cal = _owner(request), _calendar_or_503()
+    async with app.state.rt.user_lock(user_id):
+        if not cal.choose(user_id, body.account):
+            raise HTTPException(400, "選べないアドレスです。画面を開き直してください。")
+    return _profile_view(user_id)
+
+
+@app.post("/api/calendar/proposals/{proposal_id}/{answer}")
+async def calendar_answer(proposal_id: str, answer: Literal["approve", "reject"], request: Request):
+    """予定の案のボタン。「カレンダーに入れる」(approve)で、プライマリカレンダーに 1 件作る。「やめる」(reject)では何も書かない。
+    予定を作る口はここだけ。返すのは {status, message}(line_runtime.gcal.service の _result)。"""
+    user_id, cal = _owner(request), app.state.calendar
+    _require_consent(user_id, "terms")
+    async with app.state.rt.user_lock(user_id):
+        if answer == "reject":
+            return cal.reject(user_id, proposal_id)
+        return await _calendar_or_503().approve(user_id, proposal_id)
 
 
 # ----------------------------- 音声相談(voice-resume との連携) -----------------------------

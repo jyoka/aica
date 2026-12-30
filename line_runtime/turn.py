@@ -15,6 +15,7 @@ from dataclasses import dataclass
 from datetime import datetime
 
 from line_runtime import consent, line_channel, purge
+from line_runtime.gcal.service import CalendarService
 from line_runtime.quota import DailyQuota, limit_reply
 from line_runtime.resume_confirm import RESUME_LABEL, resume_bubbles
 from line_runtime.runtime import EVENTS, LineRuntime
@@ -55,6 +56,7 @@ class TurnDeps:
     rt: LineRuntime
     unread_uploads: dict[str, dict]  # ユーザー → 読み取れなかった直前のアップロード(続くターンの facts)
     ip: str | None  # 会話数の IP ごとの上限を数える IP。None なら IP の上限を見ない(LINE: どの人も LINE のサーバーから届く)
+    calendar: CalendarService | None = None  # 本人の Google カレンダー(予定の案の状態と、案への返事の知らせ)
 
 
 @dataclass(frozen=True)
@@ -137,6 +139,8 @@ async def run(deps: TurnDeps, turn: Turn) -> AsyncIterator[dict]:
     if turn.kind != "push":  # 本人のターン(プッシュは事業者から)は最後の利用。会話数を数えた後に書く(上限の人の行を増やさない)
         retention.touch(deps.state, turn.user_id)
     changes, notice = profile_notice(deps.state, turn)
+    answered, calendar_note = calendar_notice(deps, turn)
+    notice = "\n".join(filter(None, (notice, calendar_note))) or None
     try:
         events = deps.rt.handle_stream(turn.user_id, turn.event, turn.text, facts, talk_thread=turn.thread, notice=notice,
                                        new_conversation=turn.new_conversation, channel=turn.channel, features=turn.features)
@@ -145,6 +149,10 @@ async def run(deps: TurnDeps, turn: Turn) -> AsyncIterator[dict]:
                 if turn.redacted:
                     ev["redacted"] = True  # 画面が本人の吹き出しに「電話番号などは送らないようにしました」と出す
                 record_open(deps, turn, ev, changes)
+                if deps.calendar:
+                    if answered:
+                        deps.calendar.told(turn.user_id, answered)
+                    deps.calendar.overlay(turn.user_id, ev)
                 track_status(deps.state, turn.user_id, ev)["search_track"] = logic.search_track(deps.state.user(turn.user_id))
             elif ev["kind"] == "stale":  # 事前の照合の後に別のタブが会話を始めていた: LLM は呼んでいないので会話数を返す
                 deps.quota.refund(turn.user_id, deps.ip)
@@ -191,6 +199,15 @@ def profile_notice(state: State, turn: Turn) -> tuple[int, str | None]:
     if not changes or turn.kind not in ("user", "upload") or turn.new_conversation:
         return len(changes), None
     return len(changes), profile.notice(state, turn.user_id, changes)
+
+
+def calendar_notice(deps: TurnDeps, turn: Turn) -> tuple[list[str], str | None]:
+    """カレンダーの予定の案に、本人がボタンで返事をしたことのうち、まだ AI に渡していないもの: (案の番号, 知らせの文)。
+    新しい会話を始めるターンでは文を渡さない(案は前の会話のもの。渡し終えた扱いにする)。"""
+    if deps.calendar is None:
+        return [], None
+    answered, note = deps.calendar.notice(turn.user_id)
+    return answered, note if turn.kind in ("user", "upload") and not turn.new_conversation else None
 
 
 def record_open(deps: TurnDeps, turn: Turn, reply: dict, changes: int = 0) -> None:

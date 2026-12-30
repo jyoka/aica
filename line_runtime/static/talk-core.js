@@ -63,6 +63,7 @@ function createTalk(o) {
   const WAIT_LABEL = {
     recommend_jobs: (args) => (args?.exclude_ids?.length ? "🔍 ほかの求人を探しています…" : "🔍 ぴったりの求人を探しています…"),
     relax_conditions: () => "🔍 条件を見直して探しています…",
+    check_calendar_availability: () => "📅 空いている時間を見ています…",
   };
   function setWait(col, label) {
     const typing = col.querySelector(".typing");
@@ -164,6 +165,7 @@ function createTalk(o) {
       const w = el("div", "liff"), a = el("a", null, b.label);
       a.href = b.url; a.target = "_blank"; a.rel = "noopener"; w.appendChild(a); log.appendChild(w);
     }
+    for (const p of r.calendar_proposals || []) log.appendChild(calendarCard(p));
     const actions = (r.actions || []).filter(a => ACTIONS[a]);
     if (actions.length || r.quick_replies.length || r.progress?.quick_replies?.length) {
       const box = el("div", "chips");
@@ -174,6 +176,41 @@ function createTalk(o) {
       log.appendChild(box);
     }
     scroll();
+  }
+
+  // ---------- Google カレンダーに入れる予定の案(返信の calendar_proposals) ----------
+  // 予定が作られるのは「カレンダーに入れる」を押したときだけ(サーバーがコードで作る。発言としては送らず、LLM も呼ばない)。
+  // status はサーバーの今の状態: pending = 返事を待つ(ボタンを出す)/ ほかは message だけを出す
+  function calendarCard(p) {
+    const c = el("div", "cal-card"); c.dataset.proposal = p.id;
+    c.append(el("div", "cal-h", "📅 カレンダーに入れる予定の案"), el("div", "cal-t", p.title), el("div", "cal-w", p.when));
+    if (p.location) c.appendChild(el("div", "cal-l", p.location));
+    const msg = el("div", "cal-m"), btns = el("div", "cal-b");
+    msg.setAttribute("aria-live", "polite"); c.append(msg, btns);
+    const show = (s) => {
+      c.dataset.status = s.status; msg.textContent = s.message || "";
+      btns.replaceChildren();
+      if (s.status !== "pending") return;
+      for (const [answer, text] of [["approve", "カレンダーに入れる"], ["reject", "やめる"]]) {
+        const b = el("button", answer, text); b.type = "button"; b.onclick = () => reply(answer); btns.appendChild(b);
+      }
+    };
+    const reply = async (answer) => {
+      if (o.isBusy()) return;
+      o.setBusy(true); btns.querySelectorAll("button").forEach(b => b.disabled = true);
+      if (answer === "approve") msg.textContent = "入れています…";
+      try {
+        const res = await fetch(`/api/calendar/proposals/${encodeURIComponent(p.id)}/${answer}`, { method: "POST" });
+        let d = null; try { d = await res.json(); } catch (_) {}
+        if (!res.ok) throw new Error((typeof d?.detail === "string" && d.detail) || "うまくいきませんでした。ページを開き直してください。");
+        show(d);
+      } catch (e) {  // 届いたか分からない: 押し直さず、開き直して今の状態を見てもらう
+        btns.replaceChildren(); msg.textContent = e instanceof TypeError ? "通信が切れました。ページを開き直すと、今の状態が出ます。" : e.message;
+      } finally { o.setBusy(false); }
+      scroll();
+    };
+    show({ status: p.status || "pending", message: p.message });
+    return c;
   }
 
   // ---------- 雇用区分の切り替えの表示(AI の返信の前に出す。元は事業者の記録で、返信文からは推測しない) ----------
@@ -575,5 +612,5 @@ function createTalk(o) {
 
   return { el, now, scroll, yen, sys, me, redactedNote, meFile, botCol, typingCol, disableChips, fail, setWait, onStep, readStream,
            jobCard, renderReply, resumeConfirm, pickResume, openVoice, closeVoice, setEnabled, voicePending, voiceShown,
-           setConsent, ask };
+           setConsent, consentLost, ask };
 }

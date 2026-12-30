@@ -93,6 +93,17 @@ def test_the_container_does_not_let_uvicorn_rewrite_the_client_ip():
     assert "exec python -m line_runtime.server" in start
 
 
+def test_the_container_gives_the_google_secrets_only_to_the_web_process():
+    """同じコンテナの音声ワーカーと事業者の MCP サーバーには、Google カレンダーの秘密情報を渡さない。"""
+    from line_runtime import gcal
+
+    start = (ROOT / "scripts" / "container_start.sh").read_text(encoding="utf-8")
+    (drop,) = [x for x in start.splitlines() if x.startswith("NO_GOOGLE=")]
+    assert all(f"-u {k}" in drop for k in gcal.SECRET_ENVS)
+    others = [x for x in start.splitlines() if "python -m voice_resume.agent" in x or "python -m provider_mcp.server" in x]
+    assert len(others) == 3 and all("$NO_GOOGLE python -m" in x for x in others)
+
+
 def test_the_image_does_not_trust_the_leaked_emudhra_certificates():
     """eMudhra の中間証明書の漏洩(Render の通告、2026-10-27)。build した image の版は scripts/check_image_certs.py で確かめる。"""
     import certifi

@@ -15,6 +15,27 @@ SDK_LOGGERS = ("livekit", "openai", "anthropic", "httpx", "httpx2", "httpcore", 
                "langchain", "langgraph", "langsmith", "mcp")
 
 
+# 認可コードなどがクエリに付く画面(Google から戻ってくる URL)。uvicorn のアクセスログはクエリも書くので、パスだけにする
+SECRET_QUERY_PATHS = ("/calendar/callback",)
+
+
+class _HideQuery(logging.Filter):
+    """uvicorn.access の行(引数は、接続元、メソッド、クエリつきのパス、HTTP の版、状態)から、SECRET_QUERY_PATHS のクエリを外す。"""
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        a = record.args
+        if isinstance(a, tuple) and len(a) == 5 and str(a[2]).partition("?")[0] in SECRET_QUERY_PATHS:
+            record.args = (*a[:2], str(a[2]).partition("?")[0], *a[3:])
+        return True
+
+
+def hide_secret_queries() -> None:
+    """Web プロセスの起動のときに呼ぶ(何度呼んでも 1 つ)。"""
+    access = logging.getLogger("uvicorn.access")
+    if not any(isinstance(f, _HideQuery) for f in access.filters):
+        access.addFilter(_HideQuery())
+
+
 def _is_sdk_logger(name: str) -> bool:
     return any(name == p or name.startswith(p + ".") for p in SDK_LOGGERS)
 

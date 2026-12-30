@@ -18,11 +18,13 @@ from line_runtime import config
 
 LEGAL_DIR = config.ROOT / "docs" / "legal"
 
-TERMS_VERSION = "1.0"
+# 1.1(task 452): Google カレンダーの接続(任意)と、予定の案を本人が確かめることを足した
+TERMS_VERSION = "1.1"
 # 1.1(task 235): 返事を作る AI の送り先を Anthropic にした。1.2(task 236): 履歴書の読み取りと音声相談も Anthropic にした。
 # 1.3: 動かす所を Render から運営者の Mac(日本)にし、LINE の Webhook を中継する Cloudflare を足した。
-# 1.4: Render(Singapore のリージョン)に移した。Cloudflare と Tailscale を外し、バックアップを 7 日に戻した
-PRIVACY_VERSION = "1.4"
+# 1.4: Render(Singapore のリージョン)に移した。Cloudflare と Tailscale を外し、バックアップを 7 日に戻した。
+# 1.5(task 452): Google カレンダーの接続(求める許可、使う範囲、保存、送り先の Google)を足した
+PRIVACY_VERSION = "1.5"
 
 # 画面の名前 → (題, 原文のファイル, 版)。URL は /legal/<名前>
 DOCS = {

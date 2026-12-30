@@ -2,14 +2,15 @@
 
 - 段階: ベータ
 - 更新: 2026-10-28(main の `ffe62bc` のコードと `render.yaml` から書いた。Render のダッシュボードは見ていない)。
-  同じ日に、関門 6 の Render の通知の送り先と段階を決めた(task 319)。外形監視の路線を決め、ワークフローを入れた(task 321)。メモリ不足に気づく路線を決め、毎日の点検のコマンドと手順を作った(task 322)。ダウンとメモリ不足の runbook を書き、担当を運営者 1 人と決めた(task 323)
+  同じ日に、関門 6 の Render の通知の送り先と段階を決めた(task 319)。外形監視の路線を決め、ワークフローを入れた(task 321)。メモリ不足に気づく路線を決め、毎日の点検のコマンドと手順を作った(task 322)。ダウンとメモリ不足の runbook を書き、担当を運営者 1 人と決めた(task 323)。
+  2026-12-30 に、Google カレンダーの連携を足し、関門 0、3、5 を直した(task 452)
 
 aica の運用の決定を、アーキテクチャの 7 つの関門に沿って書きます。関門ごとに「決定」「理由」「見直すきっかけ」「路線とコスト」を置きます。
 形と段階の最低要件は、task-hub の [docs/architecture-brief.md](https://github.com/jyoka/task-hub/blob/main/docs/architecture-brief.md) に従います。
 
 - 部品とデータの流れは [HLD](architecture/hld.md)、公開の手順は [docs/deploy/render.md](deploy/render.md) にあります。ここではその要点と、運用の決定だけを書きます
 - 「未確認」は、リポジトリから分からず、ダッシュボードや本番でも確かめていないことです。推測では埋めていません
-- 金額は書きません。月額は Render と各社の料金ページで確かめます(このカードでは確かめていない)
+- 金額は書きません(Google カレンダーの連携を除く)。月額は Render と各社の料金ページで確かめます(このカードでは確かめていない)
 
 ## 段階: ベータ
 
@@ -33,7 +34,7 @@ aica の運用の決定を、アーキテクチャの 7 つの関門に沿って
 | Web サービス `aica` | Docker、Standard(2GB)、Singapore、`numInstances: 1`。ヘルスチェック `/healthz`。自動デプロイは off | `render.yaml` |
 | `aica` のコンテナの中 | Web プロセス(uvicorn、ワーカー 1 つ)、事業者の子プロセス、音声ワーカー向けの事業者の MCP サーバー(`AICA_PROVIDER_PORT=8020`)、移す間の音声ワーカー(`AICA_VOICE_WORKER=1`) | `scripts/container_start.sh` |
 | 音声ワーカー `aica-voice` | Docker のバックグラウンドワーカー、Standard(2GB)、1 台。ヘルスチェックなし、ディスクなし。相談は同時 2 件、1 件 400MB まで | `render.yaml` |
-| ストレージ | 永続ディスク `aica-data` 2GB を `/app/data` に。SQLite 4 つ(会話、事業者のイベント、要約、アカウント)と、JSON と JSONL(`state.json`、`quota.json`、`costs.jsonl`、`line_events.json`)。マネージド DB はない | `render.yaml`、[HLD の 4.6](architecture/hld.md#46-保存するデータ) |
+| ストレージ | 永続ディスク `aica-data` 2GB を `/app/data` に。SQLite 5 つ(会話、事業者のイベント、要約、アカウント、Google カレンダーの接続 `calendar.db`)と、JSON と JSONL(`state.json`、`quota.json`、`costs.jsonl`、`line_events.json`)。マネージド DB はない | `render.yaml`、[HLD の 4.6](architecture/hld.md#46-保存するデータ) |
 | バックアップ | Render のディスクのスナップショットだけ(Render の文書では 24 時間ごと、7 日残る)。リポジトリに手順はなく、復元を試したことはない | [Render の Persistent Disks](https://render.com/docs/disks) |
 | デプロイ | 「Manual Deploy」。Blueprint の Auto Sync を有効にする手順なので、`render.yaml` を変えた PR は main に入ると本番に反映される(ダッシュボードの状態は未確認) | [docs/deploy/render.md](deploy/render.md) |
 | CI | GitHub Actions。PR と main で pytest、ruff、`evals.baito_sim`。秘密情報は渡さない | `.github/workflows/ci.yml` |
@@ -104,7 +105,8 @@ Render の通知は設定待ちです。設定するまでは、ダウンにも�
 - 決定: Render の 2 つのサービス(`aica`、`aica-voice`、どちらも Singapore)と、`aica` の永続ディスク 2GB だけを使う。
   データは SQLite と JSON のファイルでディスクに置き、マネージド DB は使わない。バックアップは Render のディスクのスナップショットに任せる。
   環境は本番 1 つと手元だけで、検証の環境はない。
-  データが消えると、全員の会話、プロフィール、同意の記録、費用台帳が失われる。求人は架空なので、採用の機会は失われない
+  Google カレンダーの接続(暗号にしたリフレッシュトークン)も、同じディスクの `calendar.db` に置く(関門 5)。
+  データが消えると、全員の会話、プロフィール、同意の記録、費用台帳が失われる。カレンダーは、つなぎ直しになる。求人は架空なので、採用の機会は失われない
 - 理由: Web プロセスは 1 つだけで動かす作り(ターンの排他やターン数の上限をプロセスとファイルで持つ。[review-2026-10.md の R12](architecture/review-2026-10.md#r12-web-プロセスのメモリに状態があり1-プロセスでしか動かない))で、
   ファイルを 1 つのディスクに置けば足りる。DB を分ける理由はまだない
 - 見直すきっかけ: ディスクの使用が 80% を超えたとき(Render の通知)。Web を 2 台以上にしたくなったとき。
@@ -144,6 +146,9 @@ Render の通知は設定待ちです。設定するまでは、ダウンにも�
   `aica` の Web プロセスには上限がなく、コンテナ全体が 2GB を超えると Web も止まる。
   落ちたときの影響と復旧は、上の「[落ちたときの影響と自動の復旧](#落ちたときの影響と自動の復旧)」の表のとおり。
   自動で戻らないときの手順(起動し直す、前のデプロイに戻す、`aica-voice` の Suspend、鍵の入れ直し)は [runbook](deploy/runbook.md) にある
+  Google カレンダーの MCP(外のサービス)が落ちても、相談は止めない。1 回の呼び出しは 20 秒で打ち切り、本人には「確認できませんでした」と 1 文で出して、
+  カレンダーなしで続ける。カレンダーにはプロセスを足していない(呼ぶたびに、Web プロセスから Google につなぐ)。
+  公式の MCP の SLA は未確認(設定のページと、枠と料金のページには書かれていない)
 - 理由: 永続ディスクは 1 つのインスタンスにしかつながらない。ターン数の上限とターンの排他を 1 つのプロセスで持つ(R12)。
   音声ワーカーを別サービスにしたのは、相談の数だけ増えるメモリで Web も一緒に落ちないようにするため
 - 見直すきっかけ: メモリ不足で落ちたことが、移し終えた後にもう 1 回でもあったとき。
@@ -173,6 +178,7 @@ Render の通知は設定待ちです。設定するまでは、ダウンにも�
   - Blueprint が作る: `AICA_INTERNAL_KEY`(`generateValue`)
   - `aica-voice` は `fromService` で `aica` から写す。値は `aica` にだけ入れる。ダッシュボードで入れた値まで写るかは未確認
   - LINE をつなぐときは `LINE_CHANNEL_SECRET`、`LINE_CHANNEL_ACCESS_TOKEN`、`AICA_ID_KEY` を手で足す
+  - Google カレンダーをつなぐときは `GOOGLE_OAUTH_CLIENT_ID`、`GOOGLE_OAUTH_CLIENT_SECRET`、`AICA_CALENDAR_TOKEN_KEY` を手で足す(下の「Google カレンダーの連携」)
   - 手元は `.env` に置く。`.gitignore` と `.dockerignore` が外すので、リポジトリにも image にも入らない
   - CI には秘密情報を渡さない
 - 理由: PaaS の環境変数で足りる規模で、保管庫を足す理由がない
@@ -189,7 +195,38 @@ Render の通知は設定待ちです。設定するまでは、ダウンにも�
   `AICA_ID_KEY` は、変えると全員の LINE のユーザーIDが変わり、それまでのデータとつながらなくなる。
   漏れたら変えて、つながらなくなることを受け入れる([ADR-0008](adr/0008-keyed-line-user-id.md))。
   環境変数を保存すると `aica` は起動し直し、止まる。鍵を入れ間違えると起動で止まる(上の表)。
-  事業者の子プロセスがすべての環境変数を受け取る(R15)
+  事業者の子プロセスがすべての環境変数を受け取る(R15)。Google の 3 つだけは渡さない(`runtime.provider_connection`)。
+  同じコンテナの音声ワーカーと、音声ワーカー向けの事業者の MCP サーバーにも渡さない(`scripts/container_start.sh`)
+
+### Google カレンダーの連携(task 452)
+
+- 決定: Google 公式のリモートの Calendar MCP(`https://calendarmcp.googleapis.com/mcp/v1self`)に、本人の OAuth のトークンでつなぐ。
+  AI には空いている時間だけを渡し、予定は本人が画面で承認した後に、ランタイムがプライマリカレンダーへ 1 件作る。
+  今は第 1 段階で、OAuth のアプリは Testing のまま、登録したテストユーザーだけがつなげる
+- 理由: aica にはもう MCP のクライアントがあり、公式の MCP はカレンダーの API と同じ許可で動く。
+  Google は、外部の AI エージェントに MCP(か `gwscli`)を使うよう求めている。2027-02-01 からは、API を直に呼ぶ外部の AI エージェントは、
+  どの Tier でも Standard Tier の枠までになる(使えなくなるわけではない)。
+  自前や OSS の MCP サーバーは、動かす場所と更新の手間が増える
+- 路線とコスト: マネージド(Google の Standard Tier)。**月 $0**。1 日 5,000 回まで(プロジェクトと製品ごと。失敗も数える)。課金アカウントは付けない。
+  空き時間を 1 回見ると 1 回、予定を 1 件作ると 1 回、つなぐときに 1 回使う。出典は [設計メモ](design/google-calendar.md#出典)
+- トークンの置き場所:
+
+  | もの | 場所 | 守り方 |
+  |---|---|---|
+  | OAuth クライアントの ID とシークレット | Render の環境変数 | ほかの鍵と同じ |
+  | トークンを暗号にする鍵 `AICA_CALENDAR_TOKEN_KEY` | Render の環境変数 | データと別の所に置く。ディスクだけが漏れても、トークンは読めない |
+  | 本人のリフレッシュトークン | `/app/data/calendar.db` | AES-256-GCM。本人のユーザーIDに結ぶ。ファイルは 0600 |
+  | 本人のアクセストークン(約 1 時間) | Web プロセスのメモリ | 書き出さない |
+
+  どれも、ログと LLM の入力には入れない
+- 落ちたとき: カレンダーなしで相談を続ける(関門 3)。予定を作れたか分からないときは、やり直さず、本人に Google カレンダーを見てもらう。
+  1 日の枠を超えたときも同じ動きになる
+- **権限の広さ**: `calendar.events` は、その人の**すべてのカレンダーの予定を見る、作る、直す、消す**ことができる許可。予定を作る道具がこの許可を求めるので、狭められない。
+  トークンが漏れると、ここまでされうる。aica の側は、呼べる道具をコードで 3 つ(`list_calendars`、`suggest_time`、`create_event`)に絞り、直す道具、消す道具、中身を読む道具は呼べない。
+  より広い `calendar` の許可は使わない
+- 漏れたときの差し替え: 手順は [docs/deploy/render.md の「Google カレンダー」](deploy/render.md#google-カレンダー-運営者) に書いた(試していない)
+- 見直すきっかけ: 1 日の呼び出しが 2,500 回(枠の半分)を超えたとき。テストユーザー以外に開くとき(Google のアプリの確認が要る)。
+  LINE のトークでも使いたくなったとき。予定を直す、消すことが要るとき。Google が Standard Tier の枠か料金を変えたとき
 
 ## 6. 可観測性
 
@@ -333,3 +370,4 @@ Render の通知は設定待ちです。設定するまでは、ダウンにも�
 - 各サービスの月額
 - 独自ドメインを使っているか(`render.yaml` にはない)
 - LINE 公式アカウントを本番につないでいるか
+- Google カレンダーの連携: 本物の Google にはまだ 1 回もつないでいない(テストは偽物の MCP サーバー)。Render での動きも確かめていない
