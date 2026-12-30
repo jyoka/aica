@@ -399,6 +399,7 @@ def test_the_worker_accepts_up_to_max_jobs_requests_at_once(offline_env, monkeyp
     monkeypatch.setattr(AgentServer, "active_jobs", property(lambda self: jobs))
     server = AgentServer.from_server_options(opts)
     server._devmode = devmode
+    server._closed = False  # 起動したあとの状態にする(livekit-agents 1.9 は、起動の前は依頼を断る)
 
     def available(running, reserved):
         jobs[:] = [object()] * running
