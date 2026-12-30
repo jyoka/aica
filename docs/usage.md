@@ -272,6 +272,19 @@ LINE のユーザーと事業者の会員を、LINE の「アカウント連携�
   傾向と 30 日の数は要約のまま読めます
 - シナリオのユーザーは最初から連携済みです。前から手元にある `data/` のシナリオユーザーは、シナリオを始め直すと連携済みに戻ります
 
+## Google カレンダーをつなぐ
+
+本人の Google カレンダーの空き時間を見て、承認した予定を入れる機能です。Web のトークだけで使えます。本物の Google につなぐので、人が試します。
+
+1. [docs/deploy/render.md の「Google カレンダー」](deploy/render.md#google-カレンダー-運営者) の 1〜3 で、Google Cloud の OAuth クライアントを作る。リダイレクト URI は `http://127.0.0.1:8030/calendar/callback`
+2. `.env` に `GOOGLE_OAUTH_CLIENT_ID`、`GOOGLE_OAUTH_CLIENT_SECRET`、`AICA_CALENDAR_TOKEN_KEY` を書いて起動する。`AICA_PUBLIC_URL` があると戻り先がその URL になるので、手元だけで試すときは外す
+3. `http://127.0.0.1:8030/` を開く(`localhost` で開くと、戻ったときに Cookie が違ってつながらない)
+4. 「プロフィール」→「Google カレンダーをつなぐ」。登録したテストユーザーで許可する
+5. トークで「来週の空いている日に面接を入れたい」と話し、案の「カレンダーに入れる」を押す
+6. 終わったら「接続を外す」
+
+OAuth のアプリが Testing の間、**接続は 7 日で切れます**(Google の決まり)。切れたら、同じボタンでつなぎ直します。
+
 ## 画面
 
 | 画面 | URL | 中身 |
@@ -355,7 +368,8 @@ README の「ドキュメント」の表より細かい、主な文書の一覧�
 | イベントの受け付けと Resume Draft の契約を 1 か所にする設計メモ | [docs/design/consolidate-resume-draft-and-event-turn.md](design/consolidate-resume-draft-and-event-turn.md) |
 | 応募の先の設計の調査 | [docs/research/apply-flow.md](research/apply-flow.md) |
 | 個人情報の流れ、保存の期間、同意の設計(公開の前) | [docs/design/privacy.md](design/privacy.md) |
-| 利用規約とプライバシーポリシー(版 1.0。画面は `/legal/terms`、`/legal/privacy`。法律の確認は利用者がする) | [docs/legal/terms.md](legal/terms.md)、[docs/legal/privacy-policy.md](legal/privacy-policy.md)、[docs/legal/README.md](legal/README.md) |
+| 本人の Google カレンダーをつなぐ設計(公式の MCP、許可の広さ、承認、失敗の扱い) | [docs/design/google-calendar.md](design/google-calendar.md) |
+| 利用規約とプライバシーポリシー(版は原文の先頭。画面は `/legal/terms`、`/legal/privacy`。法律の確認は利用者がする) | [docs/legal/terms.md](legal/terms.md)、[docs/legal/privacy-policy.md](legal/privacy-policy.md)、[docs/legal/README.md](legal/README.md) |
 | 評価の結果の集計と比較 | [evalkit/README.md](../evalkit/README.md) |
 | Render での公開の手順、環境変数、置くデータ | [docs/deploy/render.md](deploy/render.md) |
 | 運用の決定(段階、7 つの関門、落ちたときの対応、次にやること) | [docs/architecture.md](architecture.md)(Architecture Brief) |

@@ -16,14 +16,17 @@ fi
 # 移せないときと、空のデータで動き始めそうなときは、理由を出してここで止まる(set -e)
 python -m provider_mcp.legacy
 
+# Google カレンダーの秘密情報を使うのは Web プロセスだけ。音声ワーカーと事業者のプロセスには渡さない(line_runtime.gcal の SECRET_ENVS と同じ 3 つ)
+NO_GOOGLE="env -u GOOGLE_OAUTH_CLIENT_ID -u GOOGLE_OAUTH_CLIENT_SECRET -u AICA_CALENDAR_TOKEN_KEY"
+
 if [ "${AICA_VOICE_WORKER:-}" = "1" ]; then
     # 音声ワーカーは同じコンテナの Web プロセスに結果を返す。モデル(VAD、turn detector)はディスクに置き、2 回目からは読むだけ
     export VOICE_RESUME_TALK_URL="http://127.0.0.1:${LINE_SIM_PORT}"
     export HF_HOME="${HF_HOME:-/app/data/cache/huggingface}"
     # 音声は付け足しなので、モデルを取れなくても、ワーカーが落ちても Web プロセスは止めない(落ちたら 10 秒後に起動し直す)
-    if python -m voice_resume.agent download-files; then
+    if $NO_GOOGLE python -m voice_resume.agent download-files; then
         (while true; do
-            python -m voice_resume.agent start || true
+            $NO_GOOGLE python -m voice_resume.agent start || true
             echo "WARNING: voice worker exited; restarting in 10s" >&2
             sleep 10
         done) &
@@ -36,7 +39,7 @@ if [ -n "${AICA_PROVIDER_PORT:-}" ]; then
     # 別サービスの音声ワーカーが使う事業者の MCP サーバー。状態(/app/data)はこのコンテナのディスクにあるので、ここで動かす。
     # 0.0.0.0 で開くので AICA_INTERNAL_KEY が要る(無ければ provider_mcp.server が起動しない)。落ちても Web プロセスは止めない
     (while true; do
-        python -m provider_mcp.server --http "$AICA_PROVIDER_PORT" --host 0.0.0.0 || true
+        $NO_GOOGLE python -m provider_mcp.server --http "$AICA_PROVIDER_PORT" --host 0.0.0.0 || true
         echo "WARNING: provider MCP server for the voice worker exited; restarting in 10s" >&2
         sleep 10
     done) &

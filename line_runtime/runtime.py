@@ -34,10 +34,12 @@ from line_runtime import (
     career_chat,
     career_ui,
     config,
+    gcal,
     progress_ui,
 )
 from line_runtime.agent import LineReply, build_agent
 from line_runtime.arcade_reply import arcade_history_reply
+from line_runtime.gcal import service as gcal_service
 from line_runtime.ledger import Ledger
 from line_runtime.line_channel import ARCADE_LABEL
 from line_runtime.voice_reply import voice_history_reply
@@ -192,7 +194,7 @@ def provider_connection() -> dict:
     if config.PROVIDER_MCP_URL:
         return {"transport": "streamable_http", "url": config.PROVIDER_MCP_URL}
     return {"transport": "stdio", "command": sys.executable, "args": ["-m", "provider_mcp.server"],
-            "cwd": str(config.ROOT), "env": dict(os.environ)}
+            "cwd": str(config.ROOT), "env": {k: v for k, v in os.environ.items() if k not in gcal.SECRET_ENVS}}
 
 
 def chat_tools(tools: list) -> list:
@@ -215,8 +217,10 @@ def chat_tools(tools: list) -> list:
 
 class LineRuntime:
     def __init__(self, model=None, in_memory: bool = False, ledger: Ledger | None = None,
-                 baito_llm: baito_chat.BaitoLLM | None = None, career_llm: baito_chat.BaitoLLM | None = None) -> None:
+                 baito_llm: baito_chat.BaitoLLM | None = None, career_llm: baito_chat.BaitoLLM | None = None,
+                 calendar: gcal_service.CalendarService | None = None) -> None:
         self._model = model
+        self._calendar = calendar  # 本人の Google カレンダー(設定があるときだけ。None なら道具を足さない)
         # ハーネスの相談のターンのモデル(バイトと正社員)。None なら最初に使うときに既定を作る
         self._harness_llm = {"baito": baito_llm, "career": career_llm}
         self._in_memory = in_memory
@@ -250,7 +254,8 @@ class LineRuntime:
         saver = await self._stack.enter_async_context(AsyncSqliteSaver.from_conn_string(path))
         saver.serde = _SERDE
         self._saver = saver
-        self.agent = build_agent(self.tools, scenarios, self._model, saver)
+        own = self._calendar.tools() if self._calendar else []
+        self.agent = build_agent([*self.tools, *own], scenarios, self._model, saver)
         return self
 
     async def __aexit__(self, *exc) -> None:
@@ -563,6 +568,8 @@ class LineRuntime:
                     # 会話の state に残し、render がこのターンの返信にだけ付ける(画面の描き直しも同じボタンになる)
                     payload |= {"greeting_entries": greeting_entries(await self._read_summary(user_id), channel, features)}
                 payload |= {"channel": channel, "channel_features": list(features)}
+                # いつも書く: 前のターンの値が会話の state に残るので、接続を外した後や、設定を外した後に True のままにしない
+                payload |= {"calendar": bool(self._calendar) and channel == "web" and self._calendar.connected(user_id)}
                 args: dict[str, dict] = {}
                 t = time.perf_counter()
                 async for chunk in self.agent.astream(payload, cfg, stream_mode="updates"):
@@ -889,6 +896,10 @@ def render(state: dict) -> dict:
     found = list(msgs[-1].additional_kwargs.get("baito_jobs") or []) if msgs[-1].type == "ai" else []
     if opened is not None and opened[0] == BAITO_START:
         card = opened[1].get("card")
+    # カレンダーの予定の案と、使えなかったことの一文。どちらも道具の結果から取り、モデルの出力には任せない
+    proposals, calendar_failed = gcal_service.results(turn_tools)
+    if calendar_failed and calendar_failed not in bubbles:
+        bubbles = [*bubbles, calendar_failed]
     if greeting is not None and not gave_up and last_human == min(i for i, m in enumerate(msgs) if m.type == "human"):
         # 挨拶のターン(挨拶で始まった会話の最初の返信。task 237): 入口のボタンはコードが決めたものにする。モデルが付けた
         # 入口(音声相談・履歴書・ゲーム)は使わない(やり終えた入口や、モデルが落とした入口を、そのまま出さない)。
@@ -909,4 +920,6 @@ def render(state: dict) -> dict:
         **({"progress": progress} if progress else {}),
         # 1 タップで始めるカード(ハーネスの card と文の形 text)。LINE は Flex(line_channel.to_messages)、Web のトークは text
         **({"baito_card": baito_cards.view(card)} if card else {}),
+        # カレンダーに入れる予定の案(Web のトークだけ)。今の状態は、返すときに CalendarService.overlay が足す
+        **({"calendar_proposals": proposals} if proposals else {}),
     }

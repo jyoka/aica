@@ -6,6 +6,7 @@ Prompt(シナリオ)と Tool だけで動く。ここに aica 固有のルール
 
 from __future__ import annotations
 
+import re
 from typing import Literal, NotRequired
 
 from langchain.agents import AgentState, create_agent
@@ -18,7 +19,7 @@ from langchain_core.messages import AIMessage, SystemMessage, ToolMessage
 from langchain_openai import ChatOpenAI
 from pydantic import BaseModel, Field
 
-from line_runtime import config, llm
+from line_runtime import config, gcal, llm
 
 PLATFORM_PROMPT = """あなたは LINE 公式アカウントの AI アシスタント(AIモード)です。トークルームでユーザーと1対1で話します。
 事業者から渡された「対話シナリオ」とツールに従って会話します。事業者のツールが返した事実以外を、事実として話しません。
@@ -60,6 +61,7 @@ class LineState(AgentState):
     channel_features: NotRequired[list[str]]  # LINE のトークから LIFF 画面で使えるもの(line_channel.liff_features)
     # 挨拶で始まった会話の、コードが決めた入口のボタン(runtime.greeting_entries。挨拶の返信にだけ付く。task 237)
     greeting_entries: NotRequired[dict]
+    calendar: NotRequired[bool]  # 本人が Google カレンダーをつないでいる(Web のトークだけ。line_runtime.gcal)
 
 
 # 今の窓口。web = Web のトーク画面(LINE 風の画面)、line = LINE 公式アカウントのトーク
@@ -67,6 +69,8 @@ CHANNELS = ("web", "line")
 WEB_NOTE = "Web のトーク画面(LINE 風の画面)。actions の resume_upload と voice_consult は、トークの中のボタンになり、この画面で使える。"
 WEB_NO_VOICE_NOTE = ("Web のトーク画面(LINE 風の画面)。actions の resume_upload は、トークの中のボタンになり、この画面で使える。"
                      "音声相談は、この画面ではまだ使えない(準備ができていない)。勧めず、voice_consult も付けない。")
+LINE_CALENDAR_NOTE = ("Google カレンダーは、LINE のトークではつなげない。つなぎたいと言われたら、このトークで「カレンダー連携」と送ると、"
+                      "つなげる Web の画面の案内が届くと伝える。")
 LINE_NOTE = ("LINE のトーク。このトークには文の発言だけが届く(ファイル・写真・音声は届かない)。"
              "ファイルや写真をこのトークに送るようには言わない。")
 # LINE で使えるもの → 使えるときの案内 / 使えないときの案内
@@ -87,13 +91,15 @@ def channel_note(channel: str | None, features: list[str] | tuple[str, ...] = ()
     音声相談の設定(LiveKit)が無ければ音声相談を勧めない(押すと 503 になるため)。"""
     if channel != "line":
         return WEB_NO_VOICE_NOTE if features and "voice_consult" not in features else WEB_NOTE
-    return "\n- ".join([LINE_NOTE, *(on if k in features else off for k, (on, off) in LINE_FEATURES.items())])
+    notes = [LINE_NOTE, *(on if k in features else off for k, (on, off) in LINE_FEATURES.items())]
+    return "\n- ".join(notes + [LINE_CALENDAR_NOTE] * ("calendar" in features))
 
 
 # ツールの line_user_id に入れる値。本当のユーザーIDは LLM に渡さず、PinUserMiddleware がこの会話のユーザーに置き換える
 PINNED_USER = "me"
 USER_NOTE = (f"# このユーザー\nツールの line_user_id には「{PINNED_USER}」を入れる"
              "(LINE 側が、このトークのユーザーに置き換えて事業者に渡す)。\n")
+_INPUT_COPY = re.compile(r"input_value=\{.*?, (?=input_type=)", re.DOTALL)  # pydantic の検証のエラーに載る、引数の写し
 
 
 class ScenarioMiddleware(AgentMiddleware):
@@ -113,13 +119,27 @@ class ScenarioMiddleware(AgentMiddleware):
         note = channel_note(request.state.get("channel"), request.state.get("channel_features") or ())
         text = (f"{PLATFORM_PROMPT}\n# 事業者の対話シナリオ\n{self.scenarios.get(entry, self.scenarios['A'])}\n"
                 f"# 窓口\n{note}\n" + USER_NOTE)
-        return await handler(request.override(system_message=SystemMessage(text)))
+        # カレンダーをつないでいない人には、カレンダーの道具も案内も渡さない(つなぐ前と同じプロンプトとツールの一覧にする)
+        if request.state.get("calendar"):
+            return await handler(request.override(system_message=SystemMessage(text + gcal.PROMPT_NOTE)))
+        tools = [t for t in request.tools if getattr(t, "name", None) not in gcal.TOOLS]
+        return await handler(request.override(system_message=SystemMessage(text), tools=tools))
+
+
+def _hide_user(content: str | list, uid: str) -> str | list:
+    """道具のエラーの文から、本当のユーザーIDを除く。検証のエラーは、置き換えた後の引数を文に載せるため。
+    pydantic は長い引数を途中で略し、ID の切れ端だけが残ることがあるので、引数の写し(input_value={...})は丸ごと落とす。"""
+    if isinstance(content, str):
+        return _INPUT_COPY.sub("", content).replace(uid, PINNED_USER)
+    return [_hide_user(b, uid) if isinstance(b, str) else b | {"text": _hide_user(b["text"], uid)} if isinstance(b.get("text"), str) else b
+            for b in content]
 
 
 class PinUserMiddleware(AgentMiddleware):
     """事業者のツールの line_user_id を、この会話のユーザー(state の line_user_id)に固定する。
     LLM が別のユーザーIDを渡しても(プロンプトインジェクションなど)、他人の状態を読み書きさせない。
-    line_user_id を引数に持つツールだけが対象。会話のユーザーが分からなければ、ツールを呼ばずにエラーを返す。"""
+    line_user_id を引数に持つツールだけが対象。会話のユーザーが分からなければ、ツールを呼ばずにエラーを返す。
+    ツールのエラーの文には、置き換えた後の引数が載ることがある。LLM と会話の保存に渡す前に、本当のIDを除く。"""
 
     state_schema = LineState
 
@@ -132,7 +152,10 @@ class PinUserMiddleware(AgentMiddleware):
             return ToolMessage(content='{"error": "この会話のユーザーが分かりません"}',
                                tool_call_id=request.tool_call["id"], name=request.tool_call["name"], status="error")
         call = request.tool_call | {"args": {**(request.tool_call.get("args") or {}), "line_user_id": uid}}
-        return await handler(request.override(tool_call=call))
+        out = await handler(request.override(tool_call=call))
+        if isinstance(out, ToolMessage) and out.status == "error":
+            return out.model_copy(update={"content": _hide_user(out.content, uid)})
+        return out
 
 
 # 1ターン(本人の入力1つ)にモデルを呼べる回数。評価の記録(evals/baseline の sim-*)では、1ターンのツールの呼び出しは

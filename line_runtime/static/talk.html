@@ -282,7 +282,7 @@
   async function api(method, url, body) {
     const res = await fetch(url, { method, headers: body ? { "Content-Type": "application/json" } : {},
                                    body: body ? JSON.stringify(body) : undefined });
-    if (!res.ok) { let m = "うまくいきませんでした。もう一度お試しください。"; try { m = (await res.json()).detail || m; } catch (_) {} throw new Error(m); }
+    if (!res.ok) { let m = "うまくいきませんでした。もう一度お試しください。"; try { m = (await res.json()).detail || m; } catch (_) {} throw Object.assign(new Error(m), { status: res.status }); }
     return res.json();
   }
   const profileUrl = (path = "") => `/api/profile${path}`;  // 本人は Cookie で決まる(URL にユーザーIDは載せない)
@@ -449,6 +449,8 @@
     }
     box.appendChild(ac);
 
+    if (p.calendar) box.appendChild(calendarCard(p));
+
     // データを書き出す: 保存しているものを 1 つの JSON のファイルで受け取る(本人は Cookie で決まる。リンクを開くとダウンロード)
     const xc = card("データを書き出す", EXPORT_WHAT);
     const xr = el("div", "prow"); xr.dataset.key = "export";
@@ -456,14 +458,63 @@
     xa.href = profileUrl("/export"); xa.download = "";
     xb.appendChild(xa); xr.appendChild(xb); xc.appendChild(xr); box.appendChild(xc);
 
+    const what = FORGET_WHAT + (p.calendar ? "・Google カレンダーの接続と予定の案" : "");
     // すべて消す(プロフィール・応募・会話を初期化。会話数の上限の数は消さない。費用の記録はユーザーIDを外して残す)。確認の1段を挟む
-    const dc = card("すべて消す", `${FORGET_WHAT}をすべて消します。${FORGET_KEPT}次に開くと、はじめての訪問として始まります。`);
+    const dc = card("すべて消す", `${what}をすべて消します。${FORGET_KEPT}次に開くと、はじめての訪問として始まります。`);
     dc.classList.add("danger");
     const dr = el("div", "prow"); dr.dataset.key = "forget";
     const db = el("div", "pbtns");
-    db.appendChild(btn("すべて消す", "del", () => confirmIn(dr, `本当にすべて消しますか?${FORGET_WHAT}が消え、元に戻せません。${FORGET_KEPT}`, "すべて消す", forgetAll)));
+    db.appendChild(btn("すべて消す", "del", () => confirmIn(dr, `本当にすべて消しますか?${what}が消え、元に戻せません。${FORGET_KEPT}`, "すべて消す", forgetAll)));
     dr.appendChild(db); dc.appendChild(dr); box.appendChild(dc);
   }
+
+  // Google カレンダー(設定があるときだけ出る)。つなぐときは同意の画面 → Google の画面 → /calendar/callback → トークに戻る
+  const REVOKE_FAILED = "aica からは消しました。Google の側での取り消しを確かめられなかったので、残っていれば Google の画面で外してください: ";
+  const GOOGLE_CONNECTIONS = "https://myaccount.google.com/connections";
+  function calendarCard(p) {
+    const k = p.calendar, on = k.status === "active", c = card("Google カレンダー",
+      "トークの AI が、空いている時間を見て、面接などの予定の案を出せます。予定の題や場所は見ません。予定が入るのは、あなたが案の「カレンダーに入れる」を押したときだけです。");
+    const r = el("div", "prow"); r.dataset.key = "calendar";
+    const err = el("div", "perr"), b = el("div", "pbtns");
+    r.appendChild(el("div", "pv" + (on ? "" : " empty"), on ? `つないでいます${k.account ? `(${k.account})` : ""}`
+      : k.status === "expired" ? "接続が切れました。使うには、つなぎ直してください" : "つないでいません"));
+    if (on && k.consented === false) {  // 規約かポリシーの版が上がった: 取り直すまで、サーバーはカレンダーを使わない
+      r.appendChild(el("div", "pnote", "同意の内容が新しくなりました。確かめるまで、カレンダーは使いません。"));
+      b.appendChild(btn("内容を確かめる", "ok", async () => {
+        await talk.consentLost("calendar");  // 画面を開いた後に版が上がったかもしれない: 今の同意の要るものを読み直してから出す
+        if (await talk.ask(["terms", "calendar"])) loadProfile();
+      }));
+    }
+    if (on && k.choices.length) {  // 本人のアドレスが 1 つに決まらなかった
+      r.appendChild(el("div", "pnote", "空き時間を見るのに使う、ご自身のアドレスを選んでください。"));
+      const list = el("div", "pbtns");
+      for (const a of k.choices) list.appendChild(btn(a, "ok", () => change("PUT", "/calendar/account", { account: a }, err)));
+      r.appendChild(list);
+    }
+    if (!on && k.available !== false) {
+      r.appendChild(el("div", "pnote", "今は、運営者が登録したテスト用の Google アカウントだけがつなげます。"));
+      b.appendChild(btn("Google カレンダーをつなぐ", "ok", async () => {
+        err.textContent = "";
+        try {
+          if (!await talk.ask(["terms", "calendar"])) return;
+          location.href = (await api("POST", "/api/calendar/connect")).url;
+        } catch (e) {
+          if (e.status === 403) await talk.consentLost("calendar");  // 同意がまだ(版が上がった、別のタブで消した): 次に押すと同意の画面を出す
+          err.textContent = e.message;
+        }
+      }));
+    }
+    if (k.status !== "none") b.appendChild(btn("接続を外す", "del", () => confirmIn(r,
+      "接続のための情報と、予定の案の記録を消します。もう入れた予定は Google カレンダーに、案を出したやりとりはトークに残ります。", "接続を外す", disconnectCalendar)));
+    r.append(err, b); c.appendChild(r); return c;
+  }
+  async function disconnectCalendar() {
+    try {
+      const p = await api("DELETE", profileUrl("/calendar"));
+      renderProfile(p); revokeNote(p);
+    } catch (e) { alert(e.message); }
+  }
+  const revokeNote = (r) => { if (r.calendar_revoke_failed) alert(`${REVOKE_FAILED}${GOOGLE_CONNECTIONS}`); };
 
   // 履歴書を消すと、サーバーは今の会話を閉じる: 前の会話を消して、次にトークを出すとき新しい会話(挨拶)から始める
   async function deleteResume() {
@@ -472,7 +523,9 @@
   }
 
   async function forgetAll() {
-    try { await api("POST", profileUrl("/forget")); }
+    try {
+      revokeNote(await api("POST", profileUrl("/forget")));
+    }
     catch (e) { alert(e.message); return; }
     log.innerHTML = ""; thread = null; setTrack("未定");
     showView("talk"); start();  // 開き直す: 事業者は初回訪問として挨拶から始める

@@ -420,6 +420,24 @@ def test_provider_tools_do_not_return_the_user_id(tmp_path, monkeypatch, uid):
         assert anon not in json.dumps(out, ensure_ascii=False, default=str), name
 
 
+@pytest.mark.parametrize("args", [{}, {"note": "x"}, {"note": "長い" * 40}])
+def test_a_tool_error_does_not_show_the_user_id(tmp_path, args):
+    """事業者のツールが引数の検証で落ちたとき、エラーの文に載る引数の写しから、本人のユーザーIDを切れ端も残さず除く。"""
+    uid = "w-0123456789abcdef"
+    seen: list = []
+
+    class Seeing(ScriptedModel):
+        def _generate(self, messages, stop=None, run_manager=None, **kwargs):
+            seen.append(str([m.content for m in messages if m.type == "tool"]))
+            return super()._generate(messages, stop, run_manager, **kwargs)
+
+    for bad in ({"line_user_id": PINNED_USER, **args}, {**args, "line_user_id": PINNED_USER}):  # 写しは途中が略されるので、前と後ろの両方
+        model = Seeing(script=[call("save_job", bad), reply(["もう一度選んでください。"])])
+        run(model, [(uid, "message", "保存して")], tmp_path)
+        assert "job_id" in seen[-1] and "Field required" in seen[-1]
+        assert "w-0" not in seen[-1] and "def'" not in seen[-1]
+
+
 # ----------------------------- LINE のトーク -----------------------------
 
 
