@@ -106,7 +106,7 @@ def _event_stream(text: str):
         SimpleNamespace(type="content_block_start", index=0, content_block=SimpleNamespace(type="text", text="")),
         SimpleNamespace(type="content_block_delta", index=0, delta=SimpleNamespace(type="text_delta", text=text)),
         SimpleNamespace(type="content_block_stop", index=0),
-        SimpleNamespace(type="message_delta", usage=SimpleNamespace(output_tokens=5)),
+        SimpleNamespace(type="message_delta", delta=SimpleNamespace(stop_reason="end_turn"), usage=_usage(10, 5, 0, 0)),
     ]
 
     class Stream:
